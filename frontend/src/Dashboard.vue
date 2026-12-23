@@ -1,3 +1,10 @@
+<script>
+import { ref as kept } from 'vue'
+// Kept while the app is open: the last reading shows at once and is then refreshed.
+const data = kept(null)
+const samples = kept([])
+</script>
+
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
 import { api } from './store'
@@ -6,8 +13,6 @@ import MetricCard from './MetricCard.vue'
 import PageHeader from './PageHeader.vue'
 import Monitoring from './Monitoring.vue'
 
-const data = ref(null)
-const samples = ref([])
 const table = ref(false)
 const columns = [['Processor', 'cpu'], ['Memory', 'memory'], ['Swap', 'swap'], ['Disk', 'disk']]
 const clock = (t) => new Date(t * 1000).toLocaleTimeString()

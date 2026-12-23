@@ -1,8 +1,8 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { defineAsyncComponent, computed, onMounted, ref } from 'vue'
 import { api, allApps, form, payload, state, watchJob } from '../store'
 import Pipeline from '../Pipeline.vue'
-import Terminal from '../Terminal.vue'
+const Terminal = defineAsyncComponent(() => import('../Terminal.vue'))
 
 const busy = ref(false)
 const problem = ref('')

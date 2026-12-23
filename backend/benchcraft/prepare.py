@@ -12,7 +12,7 @@ from .downloads import HOME_BIN, TOOLS, download, link, node_folder, unpack
 from .installer import clean_env, node_major
 from .jobs import StepError
 
-SUPPORTED_UBUNTU = ("22.04", "24.04")
+SUPPORTED_UBUNTU = ("22.04", "24.04", "26.04")
 NODE_MAJOR = 24
 PACKAGES = ["git", "curl", "xz-utils", "build-essential", "pkg-config", "python3-dev", "python3-venv",
             "libffi-dev", "libssl-dev", "libmariadb-dev", "mariadb-server", "mariadb-client",

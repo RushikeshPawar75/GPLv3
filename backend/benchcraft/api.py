@@ -1,8 +1,10 @@
 import asyncio
 import re
+import shutil
 import subprocess
 import sys
 import secrets
+import threading
 import webbrowser
 from pathlib import Path
 
@@ -159,6 +161,13 @@ class Config(BaseModel):
         return self
 
 
+def notify(message):
+    """A desktop notification, for work that finishes while the user is doing something else."""
+    if shutil.which("notify-send"):
+        subprocess.Popen(["notify-send", "--app-name=BenchCraft", "--icon=benchcraft", "BenchCraft", message],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def create_app(token=None, installer=Installer):
     token = token or secrets.token_urlsafe(24)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -247,14 +256,53 @@ def create_app(token=None, installer=Installer):
         chosen = chosen_bench(bench.path, bench.extra_folders)
         return {"sites": inventory.site_databases(chosen), "unsaved": removal.unsaved_work(chosen)}
 
+    removal_state = {}
+    removal_lock = threading.Lock()
+
+    @app.get("/api/benches/removal", dependencies=[Depends(auth)])
+    def removal_status():
+        return removal_state or None
+
     @app.post("/api/benches/remove", dependencies=[Depends(auth)])
     def remove(request: RemoveBench):
         chosen = chosen_bench(request.path, request.extra_folders)
-        result = checked(lambda _: removal.remove_bench(
-            chosen, request.confirm, request.user, request.password,
-            all_benches(request.extra_folders), running_now(), request.backup), None)
-        inventory.forget()
-        return result
+        benches, running = all_benches(request.extra_folders), running_now()
+        with removal_lock:
+            if removal_state.get("status") == "running":
+                raise HTTPException(409, f"Wait until {removal_state['name']} has been removed")
+            previous = dict(removal_state)
+            removal_state.clear()
+            removal_state.update(name=chosen.name, path=str(chosen), status="running", percent=0, step="Checking")
+        ready, refused = threading.Event(), []
+
+        def progress(percent, text):
+            removal_state.update(percent=percent, step=text)
+            ready.set()
+
+        def work():
+            try:
+                result = removal.remove_bench(chosen, request.confirm, request.user, request.password,
+                                              benches, running, request.backup, progress)
+                removal_state.update(status="done", percent=100, step="Finished", result=result)
+                notify(f"{chosen.name} was removed")
+            except Exception as error:  # the screen must always learn how it ended
+                if not ready.is_set():
+                    refused.append(error)  # nothing has been changed yet, so the dialog reports it
+                    removal_state.clear()
+                    removal_state.update(previous)
+                else:
+                    removal_state.update(status="failed", error=str(error) or type(error).__name__)
+                    notify(f"{chosen.name} could not be removed")
+            finally:
+                inventory.forget()
+                ready.set()
+
+        # Not a daemon thread: closing the window lets a removal finish instead of cutting it short.
+        threading.Thread(target=work).start()
+        ready.wait()
+        if refused:
+            raise HTTPException(400, str(refused[0]))
+        return removal_state
 
     @app.get("/api/settings", dependencies=[Depends(auth)])
     def read_settings():

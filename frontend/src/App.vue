@@ -13,6 +13,7 @@ import History from './History.vue'
 import Performance from './Performance.vue'
 import Backups from './Backups.vue'
 import Infrastructure from './Infrastructure.vue'
+import RemovalProgress from './RemovalProgress.vue'
 
 const groups = [['Monitor', ['Dashboard', 'Performance', 'Infrastructure', 'Storage', 'Cleanup']], ['Manage', ['System setup', 'New setup', 'Benches', 'Sites', 'Backups', 'History']]]
 const page = toRef(state, 'page')
@@ -36,6 +37,7 @@ onMounted(async () => {
 
 <template>
   <div class="shell">
+    <RemovalProgress />
     <aside>
       <div class="brand">
         <Logo />

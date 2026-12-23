@@ -33,6 +33,10 @@ def main():
         return
 
     import webview
+    from gi.repository import GLib
+
+    # The desktop matches the window to its menu entry, and so its icon, by this name.
+    GLib.set_prgname("benchcraft")
 
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()

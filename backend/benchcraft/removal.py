@@ -115,7 +115,22 @@ def unsaved_work(bench):
     return found
 
 
-def remove_bench(bench, confirm, user, password, benches, running, backup=True):
+def _delete(bench, progress, start, end):
+    """Delete the bench a part at a time, so the screen can show how far it is."""
+    parts = []
+    for entry in bench.iterdir():
+        if entry.is_dir() and not entry.is_symlink():
+            parts += entry.iterdir()
+    for done, part in enumerate(parts):
+        progress(start + (end - start) * done // len(parts), "Deleting bench files")
+        if part.is_dir() and not part.is_symlink():
+            shutil.rmtree(part)
+        else:
+            part.unlink(missing_ok=True)
+    shutil.rmtree(bench)
+
+
+def remove_bench(bench, confirm, user, password, benches, running, backup=True, progress=lambda percent, text: None):
     if confirm != bench.name:
         raise ValueError(f"Type {bench.name} to confirm")
     if inventory.is_running(bench, running):
@@ -131,16 +146,20 @@ def remove_bench(bench, confirm, user, password, benches, running, backup=True):
                             if s["database"] in existing and s["database"] not in others
                             and re.match(NAME, s["database"])})
     folder = _backup_folder() if backup and mine else None
+    progress(0, "Starting")
     if folder:
-        for name in databases:
+        for done, name in enumerate(databases):
+            progress(40 * done // len(databases), f"Backing up database {done + 1} of {len(databases)}")
             dump(name, folder, user, password)
+        progress(40, "Saving site files")
         archive = folder / f"{bench.name}-sites.tar.gz"
         with tarfile.open(archive, "w:gz") as tar:
             for site in mine:
                 tar.add(site["path"], arcname=site["name"])
         archive.chmod(0o600)
     # Every wanted backup exists by this point. Links inside the bench are removed, not followed.
-    shutil.rmtree(bench)
+    _delete(bench, progress, 60 if folder else 0, 95)
+    progress(95, "Removing databases")
     failed = []
     for name in databases:
         try:

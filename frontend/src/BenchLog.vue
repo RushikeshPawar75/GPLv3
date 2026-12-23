@@ -1,8 +1,8 @@
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
+import { defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import { api } from './store'
 import { inventory } from './inventory'
-import Terminal from './Terminal.vue'
+const Terminal = defineAsyncComponent(() => import('./Terminal.vue'))
 
 const props = defineProps({ path: String, name: String })
 defineEmits(['close'])

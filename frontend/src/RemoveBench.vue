@@ -1,11 +1,11 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
-import { api } from './store'
+import { api, removal, watchRemoval } from './store'
 import { inventory } from './inventory'
 import { size } from './format'
 
 const props = defineProps({ bench: Object })
-const emit = defineEmits(['close', 'removed'])
+const emit = defineEmits(['close'])
 const info = ref(null)
 const form = reactive({ confirm: '', user: 'root', password: '', lose: false, backup: true })
 const busy = ref(false)
@@ -25,7 +25,9 @@ async function remove() {
   error.value = ''
   try {
     const { lose, ...body } = form
-    emit('removed', await api('benches/remove', { ...body, path: props.bench.path, extra_folders: inventory.extra }))
+    removal.task = await api('benches/remove', { ...body, path: props.bench.path, extra_folders: inventory.extra })
+    watchRemoval()
+    emit('close') // the progress is shown outside this dialog
   } catch (e) {
     error.value = e.message
     busy.value = false
@@ -62,7 +64,7 @@ async function remove() {
     <p class="actions end">
       <button class="secondary" :disabled="busy" @click="emit('close')">Cancel</button>
       <button class="danger" :disabled="busy || !info || form.confirm !== bench.name || (info.unsaved.length > 0 && !form.lose) || (info.sites.length > 0 && !form.password)"
-        @click="remove">{{ busy ? 'Removing…' : form.backup && info?.sites.length ? 'Back up and remove' : info?.sites.length ? 'Remove without backup' : 'Remove' }}</button>
+        @click="remove">{{ busy ? 'Checking…' : form.backup && info?.sites.length ? 'Back up and remove' : info?.sites.length ? 'Remove without backup' : 'Remove' }}</button>
     </p>
   </dialog>
 </template>

@@ -1,3 +1,10 @@
+<script>
+import { ref as kept } from 'vue'
+// Kept while the app is open, so returning to this page is instant.
+const items = kept(null)
+const checked = kept(null)
+</script>
+
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { api } from './store'
@@ -5,7 +12,6 @@ import { inventory } from './inventory'
 import { size } from './format'
 import PageHeader from './PageHeader.vue'
 
-const items = ref(null)
 const picked = ref([])
 const confirm = ref('')
 const busy = ref('')
@@ -19,6 +25,7 @@ async function find() {
   confirm.value = ''
   try {
     items.value = await api('cleanup/scan', { extra_folders: inventory.extra })
+    checked.value = new Date()
   } catch (e) {
     error.value = e.message
   }
@@ -36,7 +43,7 @@ async function remove() {
     busy.value = ''
   }
 }
-onMounted(find)
+onMounted(() => items.value || find())
 
 const total = (list) => list.reduce((sum, i) => sum + i.size, 0)
 const chosen = computed(() => (items.value || []).filter((i) => picked.value.includes(i.id)))
@@ -60,7 +67,8 @@ const selectSafe = () => (picked.value = items.value.filter((i) => i.risk === 's
   <template v-else-if="items">
     <p v-if="!items.length">Nothing to clean.</p>
     <template v-else>
-      <p>Found up to <strong>{{ size(total(items)) }}</strong>. Files shared between folders free less than shown.</p>
+      <p>Found up to <strong>{{ size(total(items)) }}</strong>. Files shared between folders free less than shown.
+        <span class="muted">Checked at {{ checked.toLocaleTimeString() }}.</span></p>
       <p class="actions"><button class="secondary" @click="selectSafe">Select all safe</button>
         <button class="secondary" @click="picked = []">Clear</button><button class="secondary" @click="find">Look again</button></p>
       <details v-for="g in groups" :key="g.kind" class="panel item">

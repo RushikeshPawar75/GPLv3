@@ -46,6 +46,18 @@ export async function api(path, body, method) {
   return data
 }
 
+// A bench being removed. It carries on while the user works elsewhere in the app.
+export const removal = reactive({ task: null })
+
+export async function watchRemoval() {
+  try {
+    removal.task = await api('benches/removal')
+  } catch {
+    // Tried again below.
+  }
+  if (removal.task?.status === 'running') setTimeout(watchRemoval, 1000)
+}
+
 export function watchJob() {
   const socket = new WebSocket(`ws://${location.host}/api/job/stream`)
   socket.onopen = () => socket.send(token)
@@ -60,6 +72,7 @@ export async function load() {
     form.backup_path ||= `${home}/benchcraft/backups`
     form.files_path ||= `${home}/benchcraft/files`
     state.job = await api('job')
+    watchRemoval()
     if (state.job) {
       state.step = state.reached = 4
       if (state.job.status === 'running') watchJob()

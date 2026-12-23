@@ -1,9 +1,9 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { defineAsyncComponent, computed, onMounted, onUnmounted, ref } from 'vue'
 import { api } from './store'
 import PageHeader from './PageHeader.vue'
 import Pipeline from './Pipeline.vue'
-import Terminal from './Terminal.vue'
+const Terminal = defineAsyncComponent(() => import('./Terminal.vue'))
 
 const data = ref(null)
 const password = ref('')
@@ -63,7 +63,7 @@ async function copy(text) {
   <p v-if="!data">Checking this computer…</p>
   <template v-else>
     <p><strong>{{ data.os }}</strong></p>
-    <p v-if="!data.supported" class="finding warning">⚠ BenchCraft is tested on Ubuntu 22.04 and 24.04. Setup may fail on this system.</p>
+    <p v-if="!data.supported" class="finding warning">⚠ BenchCraft is tested on Ubuntu 22.04, 24.04 and 26.04. Setup may fail on this system.</p>
     <table>
       <tbody>
         <tr v-for="i in data.items" :key="i.name"><th scope="row">{{ i.name }}</th>

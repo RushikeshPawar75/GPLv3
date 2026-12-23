@@ -78,30 +78,39 @@ def _size(paths):
     return int(lines[-1].split("\t")[0]) * 1024 if lines else 0
 
 
+def _id(kind, base):
+    return hashlib.sha256(f"{kind}:{base}".encode()).hexdigest()[:16]
+
+
 def _item(kind, base, label, paths, blocked):
     title, risk, about = KINDS[kind]
     size = _size(paths)
     if not size:
         return None
-    return {"id": hashlib.sha256(f"{kind}:{base}".encode()).hexdigest()[:16], "kind": kind, "title": title,
-            "risk": risk, "about": about, "label": label, "path": str(base), "size": size,
-            "count": len(paths), "blocked": blocked}
+    return {"id": _id(kind, base), "kind": kind, "title": title, "risk": risk, "about": about, "label": label,
+            "path": str(base), "size": size, "count": len(paths), "blocked": blocked}
 
 
-def _bench_items(bench, running):
-    blocked = "Stop this bench first" if is_running(bench, running) else ""
-    return [_item(kind, bench, bench.name, finder(bench), blocked) for kind, finder in FINDERS.items()]
+def _targets(benches, running, home):
+    """Everything that could be cleaned, as (kind, folder, label, why it is blocked). Nothing is read or measured."""
+    for bench in benches:
+        blocked = "Stop this bench first" if is_running(bench, running) else ""
+        for kind in FINDERS:
+            yield kind, bench, bench.name, blocked
+    for name, relative in CACHES.items():
+        folder = home / relative
+        if folder.is_dir() and not folder.is_symlink():
+            yield "trash" if name == "Trash" else "cache", folder, name, ""
+
+
+def _paths(kind, base):
+    return list(base.iterdir()) if kind in ("cache", "trash") else FINDERS[kind](base)
 
 
 def plan(benches, running, home):
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        items = [i for group in pool.map(lambda b: _bench_items(b, running), benches) for i in group]
-    for name, relative in CACHES.items():
-        folder = home / relative
-        if folder.is_dir() and not folder.is_symlink():
-            kind = "trash" if name == "Trash" else "cache"
-            items.append(_item(kind, folder, name, list(folder.iterdir()), ""))
-    return sorted((i for i in items if i), key=lambda i: -i["size"])
+        items = pool.map(lambda t: _item(t[0], t[1], t[2], _paths(t[0], t[1]), t[3]), _targets(benches, running, home))
+        return sorted((i for i in items if i), key=lambda i: -i["size"])
 
 
 def clean(ids, benches, running, home):
@@ -109,16 +118,17 @@ def clean(ids, benches, running, home):
     wanted = set(ids)
     before = shutil.disk_usage(home).free
     removed, failed = [], []
-    for item in plan(benches, running, home):
-        if item["id"] not in wanted:
+    # Only the selected items are read, and their files are looked up now rather than taken from the page.
+    for kind, base, label, blocked in _targets(benches, running, home):
+        if _id(kind, base) not in wanted:
             continue
-        name = f"{item['title']}: {item['label']}"
-        if item["blocked"]:
-            failed.append(f"{name} ({item['blocked']})")
+        paths = _paths(kind, base)
+        if not paths:
             continue
-        base = Path(item["path"])
-        kind = item["kind"]
-        paths = list(base.iterdir()) if kind in ("cache", "trash") else FINDERS[kind](base)
+        name = f"{KINDS[kind][0]}: {label}"
+        if blocked:
+            failed.append(f"{name} ({blocked})")
+            continue
         errors = 0
         for path in paths:
             try:

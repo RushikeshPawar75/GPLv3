@@ -1,6 +1,6 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { api } from './store'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { api, removal } from './store'
 import BenchPrograms from './BenchPrograms.vue'
 import { inventory, open, scan } from './inventory'
 import { date, size } from './format'
@@ -13,12 +13,9 @@ const started = ref([])
 const problem = ref('')
 const removing = ref(null)
 const logOf = ref(null)
-const result = ref(null)
-async function removed(outcome) {
-  removing.value = null
-  result.value = outcome
-  await scan()
-}
+// The list is measured again once a removal ends.
+watch(() => removal.task?.status, (status, before) => before === 'running' && scan())
+const busy = (b) => removal.task?.status === 'running' && removal.task.path === b.path
 async function control(action, path) {
   problem.value = ''
   try {
@@ -58,12 +55,7 @@ const sites = computed(() => (inventory.data?.benches || []).flatMap((b) => b.si
   <PageHeader :icon="page" :title="page" :text="`${page} found on this computer.`">
     <button class="secondary" :disabled="inventory.loading" @click="scan">Scan again</button>
   </PageHeader>
-  <div v-if="result" class="finding good" role="status">
-    <strong>✓ Removed {{ result.removed.join(', ') }}</strong>
-    <p>{{ result.backup ? `Backups: ${result.backup}` : 'No backup was made.' }}</p>
-    <p v-for="f in result.failed" :key="f" class="bad">⚠ {{ f }}</p>
-  </div>
-  <RemoveBench v-if="removing" :bench="removing" @close="removing = null" @removed="removed" />
+  <RemoveBench v-if="removing" :bench="removing" @close="removing = null" />
   <p v-if="inventory.error" class="bad" role="alert">⚠ {{ inventory.error }}</p>
   <p v-if="problem" class="bad" role="alert">⚠ {{ problem }}</p>
   <p v-if="inventory.loading" role="status">Scanning…</p>
@@ -85,8 +77,8 @@ const sites = computed(() => (inventory.data?.benches || []).flatMap((b) => b.si
               <button class="secondary" @click="control('stop', b.path)">Stop</button>
             </template>
             <template v-else>
-              <button class="secondary" :disabled="web(b)" @click="control('start', b.path)">Start</button>
-              <button class="link danger-text" :disabled="!!programs(b).length" :title="programs(b).length ? 'Stop the programs running in this bench first' : ''"
+              <button class="secondary" :disabled="web(b) || busy(b)" @click="control('start', b.path)">Start</button>
+              <button class="link danger-text" :disabled="!!programs(b).length || busy(b)" :title="programs(b).length ? 'Stop the programs running in this bench first' : ''"
                 @click="removing = b">Remove</button>
             </template>
           </div></td>

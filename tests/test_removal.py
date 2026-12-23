@@ -110,3 +110,11 @@ def test_removes_bench_without_backup_only_when_asked(database, tmp_path):
     result = removal.remove_bench(bench, "b2", "t", "pw", [bench], [], backup=False)
     assert not bench.exists() and "_two" not in database("show databases")
     assert result["backup"] == "" and not removal.BACKUPS.exists()
+
+
+def test_reports_progress_up_to_the_end(database, tmp_path):
+    frappe_database(database, "_three")
+    bench = make_bench(tmp_path, "b3", "_three")
+    seen = []
+    removal.remove_bench(bench, "b3", "t", "pw", [bench], [], progress=lambda percent, text: seen.append(percent))
+    assert seen == sorted(seen) and seen[0] == 0 and seen[-1] == 95 and not bench.exists()

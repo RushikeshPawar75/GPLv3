@@ -3,7 +3,7 @@
 # Building needs Node (for the screens), uv (to pick the libraries) and internet.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION=0.2.1
+VERSION=0.2.3
 # The Python of Ubuntu 22.04, 24.04 and 26.04.
 PYTHONS="3.10 3.12 3.14"
 (cd frontend && { [ -d node_modules ] || npm install --silent; } && npm run --silent build)

@@ -1,8 +1,8 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { defineAsyncComponent, onMounted, ref } from 'vue'
 import { api } from './store'
 import PageHeader from './PageHeader.vue'
-import Terminal from './Terminal.vue'
+const Terminal = defineAsyncComponent(() => import('./Terminal.vue'))
 
 const entries = ref(null)
 const open = ref(null)

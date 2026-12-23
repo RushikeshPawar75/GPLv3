@@ -1,3 +1,9 @@
+<script>
+import { ref as kept } from 'vue'
+// Kept while the app is open: the last reading shows at once and is then refreshed.
+const data = kept(null)
+</script>
+
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { api } from './store'
@@ -7,7 +13,6 @@ import Icon from './Icon.vue'
 import PageHeader from './PageHeader.vue'
 import Fixes from './Fixes.vue'
 
-const data = ref(null)
 const picked = ref([])
 const error = ref('')
 const note = ref('')

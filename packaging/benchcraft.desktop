@@ -6,3 +6,4 @@ Exec=benchcraft
 Icon=benchcraft
 Categories=Development;
 Terminal=false
+StartupWMClass=benchcraft
