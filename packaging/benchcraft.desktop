@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=BenchCraft
+Comment=Set up ERPNext, step by step
+Exec=benchcraft
+Icon=benchcraft
+Categories=Development;
+Terminal=false

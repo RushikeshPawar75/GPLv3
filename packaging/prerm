@@ -1,0 +1,4 @@
+#!/bin/sh
+set -e
+rm -rf /opt/benchcraft/venv
+find /opt/benchcraft -name __pycache__ -type d -exec rm -rf {} +
