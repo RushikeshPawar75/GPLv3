@@ -5,7 +5,7 @@ Desktop app for setting up Frappe and ERPNext on Ubuntu 22.04 or 24.04.
 ## Install on a new computer
 
     sudo apt update
-    sudo apt install ./benchcraft_0.2.0_amd64.deb
+    sudo apt install ./benchcraft_0.2.1_amd64.deb
 
 Open **BenchCraft** from the applications menu, run **System setup**, then **New setup**.
 
@@ -41,7 +41,7 @@ Tests: `PYTHONPATH=backend .venv/bin/python -m pytest tests` (needs `pytest` and
 - Cleanup deletes files permanently; read what you select.
 - The backup queue also deletes old backup files beyond the numbers you choose to keep.
 - Force close in Performance loses unsaved work.
-- Dropping a database or removing a bench saves a backup in `~/benchcraft-backups` first. App code is not backed up.
+- Dropping a database saves a backup in `~/benchcraft-backups` first. Removing a bench does too, unless you untick it. App code is not backed up.
 
 ## License
 

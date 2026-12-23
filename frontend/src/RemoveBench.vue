@@ -7,7 +7,7 @@ import { size } from './format'
 const props = defineProps({ bench: Object })
 const emit = defineEmits(['close', 'removed'])
 const info = ref(null)
-const form = reactive({ confirm: '', user: 'root', password: '', lose: false })
+const form = reactive({ confirm: '', user: 'root', password: '', lose: false, backup: true })
 const busy = ref(false)
 const error = ref('')
 const dialog = ref(null)
@@ -39,8 +39,13 @@ async function remove() {
     <p>This deletes <strong>{{ bench.path }}</strong> ({{ size(bench.size) }}) and its site databases.</p>
     <p v-if="!info && !error">Checking the bench…</p>
     <form v-if="info" @submit.prevent="remove">
-      <p>First, site databases and site folders are saved to <strong>benchcraft-backups</strong> in your home folder.
-        App code is not saved.</p>
+      <template v-if="info.sites.length">
+        <label class="check"><input v-model="form.backup" type="checkbox" /> Save a backup first</label>
+        <p v-if="form.backup" class="muted">Site databases and site folders are saved to <strong>benchcraft-backups</strong> in your home
+          folder. App code is not saved.</p>
+        <p v-else class="finding critical" role="alert">✕ No backup will be made. The databases, uploaded files and earlier backups
+          inside this bench are deleted permanently and cannot be recovered.</p>
+      </template>
       <p v-if="info.sites.length" class="muted">Sites: {{ info.sites.map((s) => s.name).join(', ') }}</p>
       <div v-if="info.unsaved.length" class="finding critical">
         <strong>✕ Code that exists only here</strong>
@@ -57,7 +62,7 @@ async function remove() {
     <p class="actions end">
       <button class="secondary" :disabled="busy" @click="emit('close')">Cancel</button>
       <button class="danger" :disabled="busy || !info || form.confirm !== bench.name || (info.unsaved.length > 0 && !form.lose) || (info.sites.length > 0 && !form.password)"
-        @click="remove">{{ busy ? 'Backing up and removing…' : 'Back up and remove' }}</button>
+        @click="remove">{{ busy ? 'Removing…' : form.backup && info?.sites.length ? 'Back up and remove' : info?.sites.length ? 'Remove without backup' : 'Remove' }}</button>
     </p>
   </dialog>
 </template>

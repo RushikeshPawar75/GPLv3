@@ -1,4 +1,5 @@
-"""Drop unused databases and remove benches. Everything is backed up first; if a backup fails, nothing is removed."""
+"""Drop unused databases and remove benches. A backup is made first unless the user turns it off for a bench;
+if a wanted backup fails, nothing is removed."""
 
 import gzip
 import os
@@ -114,7 +115,7 @@ def unsaved_work(bench):
     return found
 
 
-def remove_bench(bench, confirm, user, password, benches, running):
+def remove_bench(bench, confirm, user, password, benches, running, backup=True):
     if confirm != bench.name:
         raise ValueError(f"Type {bench.name} to confirm")
     if inventory.is_running(bench, running):
@@ -129,16 +130,16 @@ def remove_bench(bench, confirm, user, password, benches, running):
         databases = sorted({s["database"] for s in mine
                             if s["database"] in existing and s["database"] not in others
                             and re.match(NAME, s["database"])})
-    folder = _backup_folder()
-    for name in databases:
-        dump(name, folder, user, password)
-    if mine:
+    folder = _backup_folder() if backup and mine else None
+    if folder:
+        for name in databases:
+            dump(name, folder, user, password)
         archive = folder / f"{bench.name}-sites.tar.gz"
         with tarfile.open(archive, "w:gz") as tar:
             for site in mine:
                 tar.add(site["path"], arcname=site["name"])
         archive.chmod(0o600)
-    # Every backup exists by this point. Links inside the bench are removed, not followed.
+    # Every wanted backup exists by this point. Links inside the bench are removed, not followed.
     shutil.rmtree(bench)
     failed = []
     for name in databases:
@@ -146,4 +147,4 @@ def remove_bench(bench, confirm, user, password, benches, running):
             _drop(name, user, password)
         except ValueError as error:
             failed.append(f"{name}: {error}")
-    return {"removed": [bench.name, *databases], "failed": failed, "backup": str(folder) if mine else ""}
+    return {"removed": [bench.name, *databases], "failed": failed, "backup": str(folder) if folder else ""}

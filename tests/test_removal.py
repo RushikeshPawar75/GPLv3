@@ -102,3 +102,11 @@ def test_restore_test_uses_a_throwaway_database(database, tmp_path, monkeypatch)
     good.write_bytes(gzip.compress(b"USE mysql;\nDROP TABLE user;"))
     with pytest.raises(ValueError, match="names a database"):
         backups.test_restore(tmp_path / "b1", "t", "pw")
+
+
+def test_removes_bench_without_backup_only_when_asked(database, tmp_path):
+    frappe_database(database, "_two")
+    bench = make_bench(tmp_path, "b2", "_two")
+    result = removal.remove_bench(bench, "b2", "t", "pw", [bench], [], backup=False)
+    assert not bench.exists() and "_two" not in database("show databases")
+    assert result["backup"] == "" and not removal.BACKUPS.exists()

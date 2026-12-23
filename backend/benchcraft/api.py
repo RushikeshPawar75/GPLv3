@@ -64,6 +64,7 @@ class Drop(BaseModel):
 class RemoveBench(BaseModel):
     path: str
     confirm: str
+    backup: bool = True
     user: str = "root"
     password: str = ""
     extra_folders: list[str] = []
@@ -251,7 +252,7 @@ def create_app(token=None, installer=Installer):
         chosen = chosen_bench(request.path, request.extra_folders)
         result = checked(lambda _: removal.remove_bench(
             chosen, request.confirm, request.user, request.password,
-            all_benches(request.extra_folders), running_now()), None)
+            all_benches(request.extra_folders), running_now(), request.backup), None)
         inventory.forget()
         return result
 

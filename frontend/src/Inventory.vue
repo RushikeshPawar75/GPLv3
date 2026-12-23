@@ -60,7 +60,7 @@ const sites = computed(() => (inventory.data?.benches || []).flatMap((b) => b.si
   </PageHeader>
   <div v-if="result" class="finding good" role="status">
     <strong>✓ Removed {{ result.removed.join(', ') }}</strong>
-    <p v-if="result.backup">Backups: {{ result.backup }}</p>
+    <p>{{ result.backup ? `Backups: ${result.backup}` : 'No backup was made.' }}</p>
     <p v-for="f in result.failed" :key="f" class="bad">⚠ {{ f }}</p>
   </div>
   <RemoveBench v-if="removing" :bench="removing" @close="removing = null" @removed="removed" />
