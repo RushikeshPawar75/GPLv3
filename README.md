@@ -16,6 +16,20 @@ The `.deb` is not stored in this repository. Build it with `packaging/build-deb.
 2. **New setup** creates a bench, a site and, if you choose, demo data.
 3. Press **Start site** and sign in as `Administrator`.
 
+## Update an installed app
+
+Pushing to GitHub does not update installed copies. Each computer needs the new `.deb`.
+
+1. **Whoever makes the release:** raise `VERSION` in `packaging/build-deb.sh`, run `packaging/build-deb.sh`
+   and send the new file from `dist/`.
+2. **Whoever uses the app:** close BenchCraft, then run this in the folder that holds the file:
+
+       sudo apt install ./benchcraft_0.2.3_amd64.deb
+
+3. Open BenchCraft again. `dpkg-query -W benchcraft` shows the installed version.
+
+Benches, sites, databases, backups and settings stay as they are.
+
 ## What else it does
 
 - **Dashboard, Infrastructure:** live load, history, bench health and a map of benches, sites and databases.
