@@ -5,7 +5,7 @@ Desktop app for setting up Frappe and ERPNext on Ubuntu 22.04 or 24.04.
 ## Install on a new computer
 
     sudo apt update
-    sudo apt install ./benchcraft_0.1.0_all.deb
+    sudo apt install ./benchcraft_0.2.0_amd64.deb
 
 Open **BenchCraft** from the applications menu, run **System setup**, then **New setup**.
 
@@ -37,7 +37,7 @@ Tests: `PYTHONPATH=backend .venv/bin/python -m pytest tests` (needs `pytest` and
 ## Limits
 
 - Frappe and ERPNext 13, 14, 15, 16 and develop passed installation, sign-in, backup and restore test in a clean Ubuntu 24.04 container. v12 needs an older Ubuntu and is disabled. v13 is end of life. Other apps than ERPNext are not tested.
-- Ubuntu 22.04 was last tested with v15 on an earlier build. Not yet tested on a new physical laptop.
+- Versions 13 to develop also passed on Ubuntu 22.04. Not yet tested on a new physical laptop.
 - Cleanup deletes files permanently; read what you select.
 - The backup queue also deletes old backup files beyond the numbers you choose to keep.
 - Force close in Performance loses unsaved work.
