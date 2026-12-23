@@ -16,6 +16,14 @@ The `.deb` is not stored in this repository. Build it with `packaging/build-deb.
 2. **New setup** creates a bench, a site and, if you choose, demo data.
 3. Press **Start site** and sign in as `Administrator`.
 
+## What else it does
+
+- **Dashboard, Infrastructure:** live load, history, bench health and a map of benches, sites and databases.
+- **Performance:** shows what uses memory; you choose what to close or stop, and confirm it.
+- **Backups:** one queue in your crontab instead of many jobs, with a keep rule, a second copy and a restore test.
+  Nothing changes until you save a schedule, and the earlier crontab is saved first.
+- **Storage, Cleanup, History:** disk use, unused databases, cache cleanup and past installation logs.
+
 ## Develop
 
 Needs Git, Node, npm, `python3-venv`, `python3-gi` and `gir1.2-webkit2-4.1`.
@@ -28,9 +36,12 @@ Tests: `PYTHONPATH=backend .venv/bin/python -m pytest tests` (needs `pytest` and
 
 ## Limits
 
-- Installation has been tested with Frappe and ERPNext v15. v16 can be selected but is untested. Older versions cannot be installed yet.
-- Tested in clean Ubuntu 22.04 and 24.04 containers, not yet on a new physical laptop.
+- Frappe and ERPNext 13, 14, 15, 16 and develop passed installation, sign-in, backup and restore test in a clean Ubuntu 24.04 container. v12 needs an older Ubuntu and is disabled. v13 is end of life. Other apps than ERPNext are not tested.
+- Ubuntu 22.04 was last tested with v15 on an earlier build. Not yet tested on a new physical laptop.
 - Cleanup deletes files permanently; read what you select.
+- The backup queue also deletes old backup files beyond the numbers you choose to keep.
+- Force close in Performance loses unsaved work.
+- Dropping a database or removing a bench saves a backup in `~/benchcraft-backups` first. App code is not backed up.
 
 ## License
 

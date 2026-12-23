@@ -8,7 +8,8 @@ import socket
 import subprocess
 from pathlib import Path
 
-from .catalog import APPS, SUPPORTED
+from .catalog import APPS, TOOLCHAINS
+from .downloads import TOOLS, node_folder
 from .inventory import query_databases
 from .jobs import StepError, stop_group
 
@@ -20,15 +21,36 @@ FRAPPE = ("import json,os,sys; sys.argv=['bench_helper','frappe',*json.loads(os.
 SEED = Path(__file__).with_name("seed.py")
 
 
-def clean_env(**extra):
+def clean_env(node=None, **extra):
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "VIRTUAL_ENV", "PYTHONHOME")}
     paths = [str(Path.home() / ".local" / "bin"), env.get("PATH", "")]
     # Apps opened from the menu do not load nvm, so add its newest Node here.
     nvm = sorted((Path.home() / ".nvm" / "versions" / "node").glob("v*/bin"),
                  key=lambda p: [int(n) for n in p.parent.name[1:].split(".") if n.isdigit()])
     paths += [str(p) for p in nvm[-1:]]
+    if node:  # a bench that needs its own Node.js finds it first
+        paths.insert(0, str(node))
     env["PATH"] = os.pathsep.join(paths)
     return {**env, **extra}
+
+
+def bench_node(bench):
+    """The Node.js folder a bench was installed with, if it has its own."""
+    try:
+        return json.loads((Path(bench) / ".benchcraft.json").read_text()).get("node")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def node_major():
+    path = shutil.which("node", path=clean_env()["PATH"])
+    if not path:
+        return 0
+    done = subprocess.run([path, "--version"], capture_output=True, text=True)
+    try:
+        return int(done.stdout.strip().lstrip("v").split(".")[0])
+    except ValueError:
+        return 0
 
 
 def free_ports(count, start):
@@ -56,6 +78,11 @@ class Installer:
         self.created_site = False
         self.custom_apps = {}
         self.redis = []
+        self.node = None
+        self.toolchain_env = {}
+
+    def env(self, **extra):
+        return clean_env(self.node, **{**self.toolchain_env, **extra})
 
     def steps(self):
         steps = [("check", "Check system", self.check), ("bench", "Create bench", self.create_bench),
@@ -73,7 +100,7 @@ class Installer:
         return run
 
     async def check(self, job):
-        if self.c["refs"]["frappe"] and self.c["version"] not in SUPPORTED:
+        if self.c["version"] not in TOOLCHAINS:
             raise StepError("This version cannot be installed yet.")
         missing = [t for t in ("bench", "git", "node", "yarn", "redis-server", "mariadb", "uv")
                    if not shutil.which(t, path=clean_env()["PATH"])]
@@ -95,21 +122,46 @@ class Installer:
         job.log(f"MariaDB {version}, {free:.0f} GB free.")
 
     async def python(self, job):
-        wanted = SUPPORTED[self.c["version"]]
+        wanted = TOOLCHAINS[self.c["version"]]["python"]
         await job.run(["uv", "python", "install", wanted], env=clean_env())
         done = subprocess.run(["uv", "python", "find", wanted], capture_output=True, text=True, env=clean_env())
         if done.returncode:
             raise StepError(f"Python {wanted} is not available.")
         return done.stdout.strip()
 
+    async def build_wheels(self, job, python):
+        """Build old packages with pip, and let uv pick them up from that folder."""
+        toolchain = TOOLCHAINS[self.c["version"]]
+        if not toolchain.get("wheels"):
+            return
+        wheels = TOOLS / "wheels" / toolchain["python"]
+        venv = TOOLS / "wheel-builder"
+        shutil.rmtree(venv, ignore_errors=True)
+        await job.run([python, "-m", "venv", str(venv)], env=self.env())
+        await job.run([str(venv / "bin" / "pip"), "wheel", "--no-deps", "--disable-pip-version-check",
+                       "-w", str(wheels), *toolchain["wheels"]], env=self.env())
+        shutil.rmtree(venv, ignore_errors=True)
+        self.toolchain_env["UV_FIND_LINKS"] = str(wheels)
+
     async def create_bench(self, job):
         if self.bench.exists() and self.created_bench:
             job.log("Removing the unfinished bench from the last attempt.")
             await asyncio.to_thread(shutil.rmtree, self.bench)
         python = await self.python(job)
+        await self.build_wheels(job, python)
+        major = TOOLCHAINS[self.c["version"]]["node"]
+        # Older releases only build with the Node.js of their time; newer ones accept a newer one.
+        if major < 24 or node_major() < major:
+            self.node = str(await asyncio.to_thread(node_folder, job, major) / "bin")
         self.created_bench = True
         await job.run(["bench", "init", "--frappe-branch", self.c["refs"]["frappe"], "--python", python,
-                       "--no-backups", str(self.bench)], cwd=self.bench.parent, env=clean_env())
+                       "--no-backups", str(self.bench)], cwd=self.bench.parent, env=self.env())
+        packages = TOOLCHAINS[self.c["version"]].get("packages")
+        if packages:
+            await job.run(["uv", "pip", "install", "--python", str(self.bench / "env" / "bin" / "python"), *packages],
+                          env=self.env())
+        if self.node:
+            (self.bench / ".benchcraft.json").write_text(json.dumps({"node": self.node}))
         # Give this bench its own ports so it can run next to others.
         cache, queue = free_ports(2, 13100)
         web, sio, watch = free_ports(3, 8100)
@@ -119,9 +171,9 @@ class Installer:
                       redis_socketio=f"redis://127.0.0.1:{queue}", webserver_port=web, socketio_port=sio,
                       file_watcher_port=watch)
         path.write_text(json.dumps(config, indent=1))
-        await job.run(["bench", "setup", "redis"], cwd=self.bench, env=clean_env())
+        await job.run(["bench", "setup", "redis"], cwd=self.bench, env=self.env())
         (self.bench / "Procfile").unlink(missing_ok=True)
-        await job.run(["bench", "setup", "procfile"], cwd=self.bench, env=clean_env())
+        await job.run(["bench", "setup", "procfile"], cwd=self.bench, env=self.env())
 
     def installed(self):
         try:
@@ -146,7 +198,7 @@ class Installer:
     async def get_app(self, job, url, ref):
         before = {p.name for p in (self.bench / "apps").iterdir()}
         try:
-            await job.run(["bench", "get-app", url, "--branch", ref], cwd=self.bench, env=clean_env())
+            await job.run(["bench", "get-app", url, "--branch", ref], cwd=self.bench, env=self.env())
         except BaseException:
             # A half-downloaded app would block the retry.
             for path in (self.bench / "apps").iterdir():
@@ -188,21 +240,22 @@ class Installer:
 
     async def frappe(self, job, *args):
         await job.run([str(self.bench / "env" / "bin" / "python"), "-c", FRAPPE], cwd=self.bench / "sites",
-                      env=clean_env(BC_ARGS=json.dumps(args)))
+                      env=self.env(BC_ARGS=json.dumps(args)))
 
     async def create_site(self, job):
         if self.site_dir.exists() and not self.created_site:
             raise StepError(f"The site {self.site} already exists.")
         await self.start_redis(job)
-        args = ["new-site", self.site, "--db-root-username", self.c["db_user"],
-                "--db-root-password", self.c["db_password"], "--admin-password", self.c["admin_password"],
-                "--set-default"]
+        # The "mariadb-" spellings are understood by every version.
+        args = ["new-site", self.site, "--mariadb-root-username", self.c["db_user"],
+                "--mariadb-root-password", self.c["db_password"], "--admin-password", self.c["admin_password"]]
         if os.environ.get("BENCHCRAFT_DB_SOCKET"):
             args += ["--db-socket", os.environ["BENCHCRAFT_DB_SOCKET"]]
         if self.created_site:
             args.append("--force")
         self.created_site = True
         await self.frappe(job, *args)
+        await job.run(["bench", "use", self.site], cwd=self.bench, env=self.env())
         apps = self.ordered_apps() + [name for names in self.custom_apps.values() for name in names]
         for name in apps:
             await self.frappe(job, "--site", self.site, "install-app", name)
@@ -235,4 +288,4 @@ class Installer:
         await self.start_redis(job)
         seed = {"site": self.site, "company": self.c["company_name"].strip()}
         await job.run([str(self.bench / "env" / "bin" / "python"), str(SEED)], cwd=self.bench / "sites",
-                      env=clean_env(BC_SEED=json.dumps(seed)))
+                      env=self.env(BC_SEED=json.dumps(seed)))

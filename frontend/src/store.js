@@ -8,6 +8,7 @@ export const state = reactive({
   catalog: null,
   error: '',
   job: null,
+  page: 'Dashboard',
   repos: {},
   step: 0,
   reached: 0,

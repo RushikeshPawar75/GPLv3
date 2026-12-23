@@ -2,15 +2,22 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { api } from './store'
 import { size } from './format'
-import Meter from './Meter.vue'
+import MetricCard from './MetricCard.vue'
+import PageHeader from './PageHeader.vue'
+import Monitoring from './Monitoring.vue'
 
 const data = ref(null)
+const samples = ref([])
+const table = ref(false)
+const columns = [['Processor', 'cpu'], ['Memory', 'memory'], ['Swap', 'swap'], ['Disk', 'disk']]
+const clock = (t) => new Date(t * 1000).toLocaleTimeString()
 const error = ref('')
 let timer
 let alive = true
 
 async function refresh() {
   try {
+    api('metrics').then((m) => (samples.value = m)).catch(() => {})
     data.value = await api('system')
     error.value = ''
   } catch (e) {
@@ -27,20 +34,33 @@ const uptime = (h) => (h >= 48 ? `${Math.round(h / 24)} days` : `${h} hours`)
 </script>
 
 <template>
-  <h1>Dashboard</h1>
+  <PageHeader icon="Dashboard" title="Dashboard" text="How this computer is doing right now." />
   <p v-if="error" class="bad" role="alert">⚠ {{ error }}</p>
   <p v-if="!data" class="lead">Measuring your computer…</p>
   <template v-else>
     <p class="lead">{{ data.os }} · kernel {{ data.kernel }} · on for {{ uptime(data.uptime_hours) }} · updates every 5 seconds</p>
-    <div class="tiles">
-      <Meter label="Processor" :value="`${data.cpu_percent}%`" :percent="data.cpu_percent" :sub="`${data.cores} cores, load ${data.load}`" />
-      <Meter label="Memory (RAM)" :value="size(data.memory.used)" :percent="100 * data.memory.used / data.memory.total"
-        :sub="`of ${size(data.memory.total)}`" />
-      <Meter label="Swap" :value="size(data.swap.used)" :percent="data.swap.total ? 100 * data.swap.used / data.swap.total : 0"
-        :warn="25" :bad="75" :sub="`of ${size(data.swap.total)}`" />
-      <Meter label="Disk" :value="size(data.disk.used)" :percent="100 * data.disk.used / (data.disk.used + data.disk.free)"
-        :warn="85" :bad="95" :sub="`${size(data.disk.free)} free`" />
+    <div class="metrics">
+      <MetricCard label="Processor" field="cpu" :samples="samples" :value="`${data.cpu_percent}%`" :percent="data.cpu_percent"
+        :sub="`${data.cores} cores · load ${data.load}`" />
+      <MetricCard label="Memory" field="memory" :samples="samples" :value="size(data.memory.used)"
+        :percent="100 * data.memory.used / data.memory.total" :sub="`of ${size(data.memory.total)}`" />
+      <MetricCard label="Swap" field="swap" :samples="samples" :value="size(data.swap.used)"
+        :percent="data.swap.total ? 100 * data.swap.used / data.swap.total : 0" :warn="25" :bad="75" :sub="`of ${size(data.swap.total)}`" />
+      <MetricCard label="Disk" field="disk" :samples="samples" :value="size(data.disk.used)"
+        :percent="100 * data.disk.used / (data.disk.used + data.disk.free)" :warn="85" :bad="95" :sub="`${size(data.disk.free)} free`" />
     </div>
+    <p class="muted">The lines show the last half hour, collected while BenchCraft is open.
+      <button class="link" :aria-expanded="table" @click="table = !table">{{ table ? 'Hide table' : 'View as table' }}</button></p>
+    <div v-if="table" class="tablewrap scroll">
+      <table>
+        <thead><tr><th>Time</th><th v-for="[label] in columns" :key="label" class="num">{{ label }}</th></tr></thead>
+        <tbody><tr v-for="s in [...samples].reverse()" :key="s.time">
+          <td>{{ clock(s.time) }}</td><td v-for="[, field] in columns" :key="field" class="num">{{ s[field] }}%</td>
+        </tr></tbody>
+      </table>
+    </div>
+
+    <Monitoring />
 
     <h2>Why is my computer slow?</h2>
     <div v-if="!data.findings.length" class="finding good"><strong>✓ Nothing unusual right now</strong>
@@ -64,11 +84,9 @@ const uptime = (h) => (h >= 48 ? `${Math.round(h / 24)} days` : `${h} hours`)
     </div>
 
     <h2>Installed software</h2>
-    <table>
-      <tbody>
-        <tr v-for="v in data.versions" :key="v.name"><th scope="row">{{ v.name }}</th>
-          <td>{{ v.version || 'Not installed' }}</td></tr>
-      </tbody>
-    </table>
+    <div class="software">
+      <div v-for="v in data.versions" :key="v.name" class="tile"><span class="muted">{{ v.name }}</span>
+        <strong>{{ v.version || 'Not installed' }}</strong></div>
+    </div>
   </template>
 </template>

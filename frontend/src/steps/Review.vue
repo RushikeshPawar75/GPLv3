@@ -1,12 +1,12 @@
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { api, allApps, form, payload, state, watchJob } from '../store'
+import Pipeline from '../Pipeline.vue'
+import Terminal from '../Terminal.vue'
 
 const busy = ref(false)
 const problem = ref('')
-const log = ref(null)
 const started = ref([])
-const icons = { waiting: '○', running: '◔', done: '✓', failed: '✕' }
 
 const summary = computed(() => [
   ['Version', state.catalog.versions.find((v) => v.id === form.version).label],
@@ -48,11 +48,6 @@ function startOver() {
   state.job = null
   state.step = state.reached = 0
 }
-
-watch(() => state.job?.logs.length, async () => {
-  await nextTick()
-  if (log.value) log.value.scrollTop = log.value.scrollHeight
-})
 </script>
 
 <template>
@@ -84,16 +79,10 @@ watch(() => state.job?.logs.length, async () => {
       </p>
       <p v-if="running" class="muted">{{ state.job.result.url }} · allow a few seconds after starting.</p>
     </div>
-    <ul class="panel tasks">
-      <li v-for="s in state.job.steps" :key="s.id" :class="s.state">
-        <span aria-hidden="true" :class="{ spinner: s.state === 'running' }">{{ s.state === 'running' ? '' : icons[s.state] }}</span>{{ s.title }}<small>{{ s.state }}</small>
-      </li>
-    </ul>
+    <Pipeline :steps="state.job.steps" />
     <p v-if="state.job.status === 'failed'" class="finding critical" role="alert">⚠ {{ state.job.result.error }}</p>
-    <details :open="state.job.status !== 'done'">
-      <summary>Details</summary>
-      <pre ref="log">{{ state.job.logs.join('\n') }}</pre>
-    </details>
+    <h2>Command output</h2>
+    <Terminal :lines="state.job.logs" :total="state.job.total" :id="state.job.id" />
     <footer>
       <button v-if="state.job.status === 'running'" class="secondary" :disabled="busy" @click="call('job/cancel')">Cancel</button>
       <template v-else>

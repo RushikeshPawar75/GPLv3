@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 import { api } from './store'
 
-export const inventory = reactive({ loading: false, error: '', data: null, extra: [] })
+export const inventory = reactive({ loading: false, error: '', data: null, db: null, extra: [] })
 
 // Show the last saved result at once; "Rescan" measures again.
 export async function open() {

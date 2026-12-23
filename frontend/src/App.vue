@@ -1,26 +1,37 @@
 <script setup>
-import { onMounted, ref } from 'vue'
-import { load, state } from './store'
+import { onMounted, ref, toRef } from 'vue'
+import { api, load, state } from './store'
 import Logo from './Logo.vue'
 import Wizard from './Wizard.vue'
-import Pages from './Pages.vue'
 import Icon from './Icon.vue'
 import Dashboard from './Dashboard.vue'
 import Storage from './Storage.vue'
 import Inventory from './Inventory.vue'
 import Cleanup from './Cleanup.vue'
 import Setup from './Setup.vue'
+import History from './History.vue'
+import Performance from './Performance.vue'
+import Backups from './Backups.vue'
+import Infrastructure from './Infrastructure.vue'
 
-const groups = [['Monitor', ['Dashboard', 'Storage', 'Cleanup']], ['Manage', ['System setup', 'New setup', 'Benches', 'Sites']], ['Coming soon', ['Backups', 'Logs', 'Settings']]]
-const page = ref('Dashboard')
+const groups = [['Monitor', ['Dashboard', 'Performance', 'Infrastructure', 'Storage', 'Cleanup']], ['Manage', ['System setup', 'New setup', 'Benches', 'Sites', 'Backups', 'History']]]
+const page = toRef(state, 'page')
 const theme = ref(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
 const apply = () => (document.documentElement.dataset.theme = theme.value)
 const toggle = () => {
   theme.value = theme.value === 'dark' ? 'light' : 'dark'
   apply()
+  api('settings', { theme: theme.value }).catch(() => {})
 }
 apply()
-onMounted(load)
+onMounted(async () => {
+  load()
+  const saved = await api('settings').catch(() => ({}))
+  if (saved.theme) {
+    theme.value = saved.theme
+    apply()
+  }
+})
 </script>
 
 <template>
@@ -48,8 +59,11 @@ onMounted(load)
         <Storage v-else-if="page === 'Storage'" />
         <Setup v-else-if="page === 'System setup'" />
         <Cleanup v-else-if="page === 'Cleanup'" />
+        <History v-else-if="page === 'History'" />
+        <Performance v-else-if="page === 'Performance'" />
+        <Backups v-else-if="page === 'Backups'" />
+        <Infrastructure v-else-if="page === 'Infrastructure'" />
         <Inventory v-else-if="page === 'Benches' || page === 'Sites'" :key="page" :page="page" />
-        <Pages v-else :page="page" />
       </template>
       </div>
     </main>

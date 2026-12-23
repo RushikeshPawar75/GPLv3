@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api } from './store'
 import { inventory } from './inventory'
 import { size } from './format'
+import PageHeader from './PageHeader.vue'
 
 const items = ref(null)
 const picked = ref([])
@@ -49,8 +50,7 @@ const selectSafe = () => (picked.value = items.value.filter((i) => i.risk === 's
 </script>
 
 <template>
-  <h1>Cleanup</h1>
-  <p class="lead">Free disk space. Nothing is deleted until you select it and confirm.</p>
+  <PageHeader icon="Cleanup" title="Cleanup" text="Free disk space. Nothing is deleted until you select it and confirm." />
   <p v-if="error" class="bad" role="alert">⚠ {{ error }}</p>
   <div v-if="result" class="finding good" role="status">
     <strong>✓ Freed {{ size(result.freed) }}</strong>
@@ -75,7 +75,7 @@ const selectSafe = () => (picked.value = items.value.filter((i) => i.risk === 's
       </details>
       <div v-if="chosen.length" class="panel confirm">
         <strong>{{ chosen.length }} selected, {{ size(total(chosen)) }}</strong>
-        <p v-if="chosen.some((i) => i.risk === 'permanent')" class="bad">⚠ This includes old backups, which cannot be recovered.</p>
+        <p v-if="chosen.some((i) => i.risk === 'permanent')" class="bad">⚠ This includes items that cannot be recovered.</p>
         <label>Type DELETE to confirm <input v-model="confirm" autocomplete="off" /></label>
         <button class="primary" :disabled="confirm !== 'DELETE'" @click="remove">Delete selected</button>
       </div>

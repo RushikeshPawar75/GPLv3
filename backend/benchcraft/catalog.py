@@ -1,18 +1,28 @@
 """Versions and apps offered by the wizard. Branches and releases are read from Git (see gitrefs.py)."""
 
-# Versions that can be installed, with the Python each one needs.
-SUPPORTED = {"version-15": "3.12", "version-16": "3.14"}
+# The Python and Node.js each version is installed with. "wheels" are old packages that
+# uv cannot unpack, so pip builds them first. "packages" are added to the finished bench:
+# old releases import pkg_resources, which newer setuptools no longer includes.
+TOOLCHAINS = {
+    "version-13": {"python": "3.9", "node": 14, "wheels": ["pypdf2==1.26.0"],
+                   "packages": ["setuptools<81"]},
+    "version-14": {"python": "3.10", "node": 16},
+    "version-15": {"python": "3.12", "node": 24},
+    "version-16": {"python": "3.14", "node": 24},
+    "develop": {"python": "3.14", "node": 24},
+}
+# Version 12 insists on MariaDB settings that were removed before the MariaDB in Ubuntu 22.04.
+UNAVAILABLE = {"version-12"}
+# Only versions that passed a full installation in a clean Ubuntu are marked as tested.
+TESTED = {"version-13", "version-14", "version-15", "version-16", "develop"}
+END_OF_LIFE = {"version-12", "version-13"}
 
 VERSIONS = [
-    {"id": "version-16", "label": "v16", "status": "Not yet tested"},
-    {"id": "version-15", "label": "v15", "status": "Tested"},
-    {"id": "version-14", "label": "v14", "status": "Coming later"},
-    {"id": "version-13", "label": "v13", "status": "Coming later"},
-    {"id": "version-12", "label": "v12", "status": "Coming later"},
-    {"id": "develop", "label": "develop", "status": "Coming later"},
+    {"id": v, "label": v.replace("version-", "v"), "supported": v not in UNAVAILABLE,
+     "status": "Needs an older Ubuntu" if v in UNAVAILABLE else "Tested · end of life" if v in TESTED & END_OF_LIFE
+     else "Tested · changes daily" if v == "develop" else "Tested" if v in TESTED else "Not yet tested"}
+    for v in ("version-16", "version-15", "version-14", "version-13", "version-12", "develop")
 ]
-for _version in VERSIONS:
-    _version["supported"] = _version["id"] in SUPPORTED
 
 
 def _app(id, name, about, repo=None, requires=()):

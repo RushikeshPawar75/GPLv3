@@ -111,11 +111,58 @@ def is_running(bench, folders):
     return any(f == str(bench) or f.startswith(f"{bench}{os.sep}") for f in folders)
 
 
+# Values that must not be shown, when a program was given them on its command line.
+SECRET = re.compile(r"(?i)(--?[\w-]*(?:password|passwd|secret|token|api-?key)[\w-]*[= ]|\bMYSQL_PWD=|://[^/\s:@]*:)[^\s@]+")
+
+
+def web_port(bench):
+    try:
+        return int(json.loads((Path(bench) / "sites" / "common_site_config.json").read_text())["webserver_port"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 8000
+
+
+def live(benches):
+    """For each bench: is its web server up, and which programs are working in its folder."""
+    found = []
+    for p in psutil.process_iter():
+        try:
+            found.append((p.cwd(), p))
+        except (psutil.Error, OSError):
+            pass
+    result = {}
+    for bench in benches:
+        folder, port = str(bench), web_port(bench)
+        programs, web = [], False
+        for cwd, p in found:
+            if not is_running(Path(folder), [cwd]):
+                continue
+            try:
+                with p.oneshot():
+                    command = SECRET.sub(r"\1••••", " ".join(p.cmdline()))
+                    entry = {"pid": p.pid, "name": p.name(), "command": command[:200], "memory": p.memory_info().rss,
+                             "since": p.create_time(), "folder": os.path.relpath(cwd, folder)}
+                # Only a port this bench's own program listens on counts: many benches share port numbers.
+                sockets = getattr(p, "net_connections", None) or p.connections  # older psutil uses the second
+                entry["ports"] = sorted({c.laddr.port for c in sockets("inet") if c.status == "LISTEN"})
+            except (psutil.Error, OSError):
+                continue
+            web = web or port in entry["ports"]
+            programs.append(entry)
+        result[folder] = {"web": web, "port": port, "programs": sorted(programs, key=lambda e: e["since"])}
+    return result
+
+
 def scan(roots):
     running = running_folders()
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         benches = list(pool.map(lambda b: describe(b, running), find_benches(roots)))
     return {"roots": [str(Path(r).expanduser()) for r in roots], "benches": benches, "measured_at": time.time()}
+
+
+def forget():
+    """Drop the saved result once it no longer matches the disk."""
+    CACHE.unlink(missing_ok=True)
 
 
 def load_saved():

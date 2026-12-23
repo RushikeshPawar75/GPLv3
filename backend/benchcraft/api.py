@@ -1,5 +1,7 @@
 import asyncio
 import re
+import subprocess
+import sys
 import secrets
 import webbrowser
 from pathlib import Path
@@ -9,7 +11,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from . import cleanup, folders, gitrefs, inventory, runner, system
+from . import backups, cleanup, fixes, folders, gitrefs, history, inventory, monitor, perf, removal, runner, settings, system
 from .catalog import APPS, FRAPPE, VERSIONS
 from .installer import Installer
 from .jobs import Job
@@ -44,6 +46,66 @@ class Cleanup(BaseModel):
 class Prepare(BaseModel):
     # Quotes and backslashes are refused because the value is placed in a database command.
     db_password: str = Field(default="", pattern=r"^[^'\\\r\n]*$")
+
+
+class BenchPath(BaseModel):
+    path: str
+    extra_folders: list[str] = []
+
+
+class Drop(BaseModel):
+    names: list[str]
+    confirm: str
+    user: str
+    password: str
+    extra_folders: list[str] = []
+
+
+class RemoveBench(BaseModel):
+    path: str
+    confirm: str
+    user: str = "root"
+    password: str = ""
+    extra_folders: list[str] = []
+
+
+class Stop(BaseModel):
+    ids: list[str]
+    force: bool = False
+    confirm: bool
+    extra_folders: list[str] = []
+
+
+class Service(BaseModel):
+    name: str
+
+
+class WorkMode(BaseModel):
+    ids: list[str] = Field(max_length=200)
+
+
+class Schedule(BaseModel):
+    time: str
+    keep_daily: int
+    keep_weekly: int
+    copy_to: str = ""
+    benches: dict[str, str]
+    extra_folders: list[str] = []
+
+
+class Restore(BaseModel):
+    path: str
+    user: str
+    password: str
+    extra_folders: list[str] = []
+
+
+class LogText(BaseModel):
+    text: str = Field(max_length=5_000_000)
+
+
+class Settings(BaseModel):
+    theme: str = Field(pattern=r"^(light|dark)$")
 
 
 class DatabaseLogin(BaseModel):
@@ -103,6 +165,7 @@ def create_app(token=None, installer=Installer):
     app.state.token = token
     app.state.job = None
     app.state.setup = None
+    app.state.installer = None
 
     def valid(value):
         return secrets.compare_digest((value or "").encode(), token.encode())
@@ -155,7 +218,51 @@ def create_app(token=None, installer=Installer):
     def clean(request: Cleanup):
         if request.confirm != "DELETE":
             raise HTTPException(400, "Type DELETE to confirm")
-        return cleanup.clean(request.ids, *cleanup_args(request.extra_folders))
+        result = cleanup.clean(request.ids, *cleanup_args(request.extra_folders))
+        inventory.forget()
+        return result
+
+    def all_benches(extra):
+        return inventory.find_benches(scan_roots(extra))
+
+    def running_now():
+        return inventory.running_folders() + runner.started()
+
+    def chosen_bench(path, extra):
+        for bench in all_benches(extra):
+            if str(bench) == path:
+                return bench
+        raise HTTPException(400, "Unknown bench")
+
+    @app.post("/api/databases/drop", dependencies=[Depends(auth)])
+    def drop(request: Drop):
+        if request.confirm != "DELETE":
+            raise HTTPException(400, "Type DELETE to confirm")
+        return checked(lambda _: removal.drop_databases(
+            request.names, request.user, request.password, all_benches(request.extra_folders)), None)
+
+    @app.post("/api/benches/check", dependencies=[Depends(auth)])
+    def check_bench(bench: BenchPath):
+        chosen = chosen_bench(bench.path, bench.extra_folders)
+        return {"sites": inventory.site_databases(chosen), "unsaved": removal.unsaved_work(chosen)}
+
+    @app.post("/api/benches/remove", dependencies=[Depends(auth)])
+    def remove(request: RemoveBench):
+        chosen = chosen_bench(request.path, request.extra_folders)
+        result = checked(lambda _: removal.remove_bench(
+            chosen, request.confirm, request.user, request.password,
+            all_benches(request.extra_folders), running_now()), None)
+        inventory.forget()
+        return result
+
+    @app.get("/api/settings", dependencies=[Depends(auth)])
+    def read_settings():
+        return settings.load()
+
+    @app.post("/api/settings", dependencies=[Depends(auth)])
+    def write_settings(values: Settings):
+        settings.save({**settings.load(), **values.model_dump()})
+        return {}
 
     @app.post("/api/databases", dependencies=[Depends(auth)])
     def databases(login: DatabaseLogin):
@@ -188,7 +295,14 @@ def create_app(token=None, installer=Installer):
         if app.state.setup and app.state.setup.status == "running":
             raise HTTPException(409, "Wait for the system setup to finish")
         values = config.model_dump()
-        app.state.job = Job(installer(values).steps(), [values["admin_password"], values["db_password"]])
+        fresh, previous = installer(values), app.state.installer
+        # After a failed attempt, the unfinished bench is ours to rebuild even if settings changed.
+        if (previous and app.state.job.status in ("failed", "cancelled")
+                and getattr(previous, "bench", 0) == getattr(fresh, "bench", 1)):
+            fresh.created_bench = previous.created_bench
+        app.state.installer = fresh
+        app.state.job = Job(fresh.steps(), [values["admin_password"], values["db_password"]],
+                            history.record("install", f"{values['site_name']} ({values['version']})"))
         app.state.job.start()
         return app.state.job.snapshot()
 
@@ -203,7 +317,7 @@ def create_app(token=None, installer=Installer):
         if any(j and j.status == "running" for j in (app.state.job, app.state.setup)):
             raise HTTPException(409, "Another installation is running")
         preparer = Preparer(request.db_password)
-        app.state.setup = Job(preparer.steps(), [request.db_password])
+        app.state.setup = Job(preparer.steps(), [request.db_password], history.record("setup", "System setup"))
         app.state.setup.start()
         return app.state.setup.snapshot()
 
@@ -213,10 +327,6 @@ def create_app(token=None, installer=Installer):
             raise HTTPException(404, "Nothing to do")
         getattr(app.state.setup, action)()
         return app.state.setup.snapshot()
-
-    class BenchPath(BaseModel):
-        path: str
-        extra_folders: list[str] = []
 
     def known_bench(path, extra):
         job = app.state.job
@@ -230,10 +340,15 @@ def create_app(token=None, installer=Installer):
     def started():
         return runner.started()
 
+    @app.post("/api/benches/live", dependencies=[Depends(auth)])
+    def live_benches(request: Scan):
+        return inventory.live(saved_benches(request.extra_folders))
+
     @app.post("/api/benches/start", dependencies=[Depends(auth)])
     def start_bench(bench: BenchPath):
         path = known_bench(bench.path, bench.extra_folders)
-        if inventory.is_running(Path(path), inventory.running_folders()) and path not in runner.started():
+        # Another program in the folder does not stop the bench from starting; its own web server does.
+        if inventory.live([path])[path]["web"] and path not in runner.started():
             raise HTTPException(409, "This bench is already running outside BenchCraft")
         runner.start(path)
         return runner.started()
@@ -278,6 +393,117 @@ def create_app(token=None, installer=Installer):
             await socket.close()
         except (WebSocketDisconnect, asyncio.TimeoutError):
             pass
+
+    def action(function):
+        try:
+            return function()
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+
+    def saved_benches(extra=()):
+        saved = inventory.load_saved()
+        found = [Path(b["path"]) for b in saved["benches"]] if saved else all_benches(list(extra))
+        return [b for b in found if b.is_dir()]
+
+    @app.post("/api/performance", dependencies=[Depends(auth)])
+    def performance(request: Scan):
+        return {**perf.listing(saved_benches(request.extra_folders)), "work_mode": settings.load().get("work_mode", [])}
+
+    @app.post("/api/performance/stop", dependencies=[Depends(auth)])
+    def performance_stop(request: Stop):
+        if not request.confirm:
+            raise HTTPException(400, "Confirm first")
+        return action(lambda: perf.stop(request.ids, saved_benches(request.extra_folders), request.force))
+
+    @app.post("/api/performance/start", dependencies=[Depends(auth)])
+    def performance_start(service: Service):
+        action(lambda: perf.start_service(service.name))
+        return {}
+
+    @app.post("/api/performance/work-mode", dependencies=[Depends(auth)])
+    def work_mode(request: WorkMode):
+        settings.save({**settings.load(), "work_mode": request.ids})
+        return {}
+
+    @app.post("/api/backups", dependencies=[Depends(auth)])
+    def backup_overview(request: Scan):
+        return action(lambda: backups.overview(saved_benches(request.extra_folders)))
+
+    def schedule_values(request):
+        values = request.model_dump(exclude={"extra_folders"})
+        backups.validate(values, saved_benches(request.extra_folders))
+        return values
+
+    @app.post("/api/backups/preview", dependencies=[Depends(auth)])
+    def backup_preview(request: Schedule):
+        return action(lambda: backups.preview(schedule_values(request), saved_benches(request.extra_folders)))
+
+    @app.post("/api/backups/apply", dependencies=[Depends(auth)])
+    def backup_apply(request: Schedule):
+        return action(lambda: backups.apply(schedule_values(request), saved_benches(request.extra_folders)))
+
+    @app.post("/api/backups/restore-jobs", dependencies=[Depends(auth)])
+    def backup_restore_jobs():
+        return action(backups.restore)
+
+    @app.post("/api/backups/run", dependencies=[Depends(auth)])
+    def backup_now(bench: BenchPath):
+        path = str(chosen_bench(bench.path, bench.extra_folders))
+        # A separate program, so the backup carries on if BenchCraft is closed.
+        subprocess.Popen([sys.executable, "-m", "benchcraft.backups", path], cwd=Path(__file__).resolve().parents[1],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        return {}
+
+    @app.post("/api/backups/test", dependencies=[Depends(auth)])
+    def backup_test(request: Restore):
+        path = chosen_bench(request.path, request.extra_folders)
+        return action(lambda: backups.test_restore(path, request.user, request.password))
+
+    @app.get("/api/fixes", dependencies=[Depends(auth)])
+    def fix_status():
+        return fixes.status()
+
+    @app.post("/api/fixes/remember", dependencies=[Depends(auth)])
+    def fix_remember():
+        fixes.remember()
+        return fixes.status()
+
+    @app.post("/api/fixes/swap", dependencies=[Depends(auth)])
+    def fix_swap():
+        action(fixes.add_swap)
+        return fixes.status()
+
+    @app.post("/api/fixes/mariadb", dependencies=[Depends(auth)])
+    def fix_mariadb():
+        return action(fixes.restart_mariadb)
+
+    @app.get("/api/history", dependencies=[Depends(auth)])
+    def past():
+        return history.listing()
+
+    @app.get("/api/history/{id}", dependencies=[Depends(auth)])
+    def past_log(id: str):
+        return checked(history.read, id)
+
+    @app.post("/api/logs/save", dependencies=[Depends(auth)])
+    def save_log(log: LogText):
+        return {"path": history.export(log.text)}
+
+    @app.post("/api/benches/log", dependencies=[Depends(auth)])
+    def bench_log(bench: BenchPath):
+        return {"text": runner.read_log(known_bench(bench.path, bench.extra_folders))}
+
+    @app.get("/api/metrics", dependencies=[Depends(auth)])
+    def metrics():
+        monitor.start()
+        return monitor.history()
+
+    @app.post("/api/benches/health", dependencies=[Depends(auth)])
+    def bench_health(request: Scan):
+        saved = inventory.load_saved()
+        benches = [b["path"] for b in saved["benches"]] if saved else all_benches(request.extra_folders)
+        return monitor.health([b for b in benches if Path(b).is_dir()])
 
     if DIST.is_dir():
         app.mount("/", StaticFiles(directory=DIST, html=True))

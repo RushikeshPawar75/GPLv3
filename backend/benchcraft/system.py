@@ -2,6 +2,7 @@
 
 import os
 import platform
+import re
 import shutil
 import subprocess
 import time
@@ -31,7 +32,9 @@ def versions():
             return ""
         try:
             done = subprocess.run([path, *command[1:]], capture_output=True, text=True, timeout=10, env=clean_env())
-            return (done.stdout or done.stderr).strip().splitlines()[0]
+            line = (done.stdout or done.stderr).strip().splitlines()[0]
+            number = re.search(r"\d+\.\d+\.\d+", line)
+            return number.group() if number else line
         except (OSError, subprocess.SubprocessError, IndexError):
             return "Installed, version unknown"
 
@@ -56,7 +59,13 @@ def _processes(seconds=0.6):
         except psutil.Error:
             continue
         # Only program names are reported: command lines can contain passwords.
-        group = groups.setdefault(p.info["name"] or "?", {"name": p.info["name"] or "?", "count": 0, "memory": 0, "cpu": 0})
+        name = p.info["name"] or "?"
+        if name.endswith("MainThread"):  # Node renames its main thread; show the program instead
+            try:
+                name = os.path.basename(p.exe()) or name
+            except (psutil.Error, OSError):
+                pass
+        group = groups.setdefault(name, {"name": name, "count": 0, "memory": 0, "cpu": 0})
         group["count"] += 1
         group["memory"] += memory
         group["cpu"] += used

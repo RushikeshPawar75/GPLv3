@@ -17,7 +17,7 @@ function pick(version) {
     <label v-for="v in state.catalog.versions" :key="v.id" class="card" :class="{ picked: form.version === v.id, off: !v.supported }">
       <input type="radio" name="version" :checked="form.version === v.id" :disabled="!v.supported" @change="pick(v.id)" />
       <strong>{{ v.label }}</strong>
-      <span class="tag" :class="{ good: v.status === 'Tested' }">{{ v.status }}</span>
+      <span class="tag" :class="{ good: v.status.startsWith('Tested') }">{{ v.status }}</span>
     </label>
   </fieldset>
   <div class="grid">

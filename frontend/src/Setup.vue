@@ -1,6 +1,9 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { api } from './store'
+import PageHeader from './PageHeader.vue'
+import Pipeline from './Pipeline.vue'
+import Terminal from './Terminal.vue'
 
 const data = ref(null)
 const password = ref('')
@@ -43,12 +46,19 @@ const problem = computed(() => {
   if (/['\\]/.test(password.value)) return "Do not use ' or \\ in the password"
   return password.value === confirm.value ? '' : 'Passwords do not match'
 })
-const icons = { waiting: '○', done: '✓', failed: '✕' }
+const copied = ref('')
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    copied.value = text
+  } catch {
+    error.value = 'Could not copy. Select the text and copy it.'
+  }
+}
 </script>
 
 <template>
-  <h1>System setup</h1>
-  <p class="lead">Get a new computer ready for Frappe and ERPNext.</p>
+  <PageHeader icon="System setup" title="System setup" text="Get a new computer ready for Frappe and ERPNext." />
   <p v-if="error" class="bad" role="alert">⚠ {{ error }}</p>
   <p v-if="!data">Checking this computer…</p>
   <template v-else>
@@ -58,20 +68,22 @@ const icons = { waiting: '○', done: '✓', failed: '✕' }
       <tbody>
         <tr v-for="i in data.items" :key="i.name"><th scope="row">{{ i.name }}</th>
           <td><span class="badge" :class="i.ok ? 'safe' : 'rebuild'">{{ i.ok ? '✓ Ready' : '⚠ Missing' }}</span></td>
-          <td>{{ i.detail }}</td></tr>
+          <td>{{ i.detail }}
+            <div v-if="!i.ok" class="fix">
+              <small>Fix: press <b>Set up this computer</b> below<template v-if="i.fix">, or run this in a terminal:</template></small>
+              <template v-if="i.fix"><code>{{ i.fix }}</code>
+                <button class="secondary" @click="copy(i.fix)">{{ copied === i.fix ? '✓ Copied' : 'Copy' }}</button></template>
+            </div>
+          </td></tr>
       </tbody>
     </table>
 
     <template v-if="job">
       <h2 aria-live="polite">{{ { running: 'Setting up…', done: 'Setup complete', failed: 'Setup stopped', cancelled: 'Cancelled' }[job.status] }}</h2>
       <progress :value="job.progress" max="100" aria-label="Progress"></progress>
-      <ul class="panel tasks">
-        <li v-for="s in job.steps" :key="s.id" :class="s.state">
-          <span :class="{ spinner: s.state === 'running' }" aria-hidden="true">{{ icons[s.state] }}</span>{{ s.title }}<small>{{ s.state }}</small>
-        </li>
-      </ul>
+      <Pipeline :steps="job.steps" />
       <p v-if="job.result.error" class="finding critical" role="alert">⚠ {{ job.result.error }}</p>
-      <details><summary>Details</summary><pre>{{ job.logs.join('\n') }}</pre></details>
+      <Terminal :lines="job.logs" :total="job.total" :id="job.id" />
       <p class="actions">
         <button v-if="job.status === 'running'" class="secondary" :disabled="job.locked" @click="call('prepare/cancel', {})">Cancel</button>
         <button v-else-if="job.status !== 'done'" class="primary" @click="call('prepare/retry', {})">Retry</button>

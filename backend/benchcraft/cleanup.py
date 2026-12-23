@@ -11,12 +11,13 @@ from pathlib import Path
 from .inventory import WORKERS, is_running
 
 OLD_BACKUP_DAYS = 30
-CACHES = {"Yarn cache": ".cache/yarn", "pip cache": ".cache/pip", "uv cache": ".cache/uv", "npm cache": ".npm/_cacache"}
+CACHES = {"Trash": ".local/share/Trash", "Yarn cache": ".cache/yarn", "pip cache": ".cache/pip", "uv cache": ".cache/uv", "npm cache": ".npm/_cacache"}
 # kind: (title, risk, what deleting it means)
 KINDS = {
     "logs": ("Log files", "safe", "Old logs are removed and current ones emptied."),
     "pycache": ("Python cache", "safe", "Python creates these again by itself."),
     "cache": ("Download caches", "safe", "Packages are downloaded again when next needed."),
+    "trash": ("Trash", "permanent", "Files you already deleted. They cannot be restored afterwards."),
     "node_modules": ("Node packages", "rebuild", "Run 'bench setup requirements' before building that bench again. Needs internet."),
     "backups": (f"Backups older than {OLD_BACKUP_DAYS} days", "permanent",
                 "Cannot be recovered. The newest backup of every site is always kept."),
@@ -98,7 +99,8 @@ def plan(benches, running, home):
     for name, relative in CACHES.items():
         folder = home / relative
         if folder.is_dir() and not folder.is_symlink():
-            items.append(_item("cache", folder, name, list(folder.iterdir()), ""))
+            kind = "trash" if name == "Trash" else "cache"
+            items.append(_item(kind, folder, name, list(folder.iterdir()), ""))
     return sorted((i for i in items if i), key=lambda i: -i["size"])
 
 
@@ -116,7 +118,7 @@ def clean(ids, benches, running, home):
             continue
         base = Path(item["path"])
         kind = item["kind"]
-        paths = list(base.iterdir()) if kind == "cache" else FINDERS[kind](base)
+        paths = list(base.iterdir()) if kind in ("cache", "trash") else FINDERS[kind](base)
         errors = 0
         for path in paths:
             try:

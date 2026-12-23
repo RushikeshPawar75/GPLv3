@@ -5,7 +5,7 @@ import time
 
 import uvicorn
 
-from . import runner
+from . import monitor, runner
 from .api import DIST, create_app
 
 
@@ -17,6 +17,7 @@ def main():
         raise SystemExit("Screens are not built. Run ./run.sh instead.")
 
     app = create_app()
+    monitor.start()
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     sock.listen()  # so the address works as soon as it is printed

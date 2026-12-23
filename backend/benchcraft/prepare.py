@@ -1,15 +1,14 @@
 """Set up a fresh Ubuntu computer with everything Frappe needs."""
 
 import asyncio
-import hashlib
 import os
 import platform
 import shutil
 import subprocess
-import urllib.request
 from pathlib import Path
 
-from .installer import clean_env
+from .downloads import HOME_BIN, link, node_folder, unpack
+from .installer import clean_env, node_major
 from .jobs import StepError
 
 SUPPORTED_UBUNTU = ("22.04", "24.04")
@@ -17,8 +16,6 @@ NODE_MAJOR = 24
 PACKAGES = ["git", "curl", "xz-utils", "build-essential", "pkg-config", "python3-dev", "python3-venv",
             "libffi-dev", "libssl-dev", "libmariadb-dev", "mariadb-server", "mariadb-client",
             "redis-server", "cron", "xvfb", "libfontconfig1", "wkhtmltopdf"]
-HOME_BIN = Path.home() / ".local" / "bin"
-TOOLS = Path.home() / ".local" / "share" / "benchcraft"
 
 # Runs as administrator. It is fixed text: package names arrive as arguments and the
 # database password on standard input, so neither can change what it does.
@@ -50,16 +47,6 @@ def which(name):
     return shutil.which(name, path=clean_env()["PATH"])
 
 
-def node_major():
-    if not which("node"):
-        return 0
-    done = subprocess.run([which("node"), "--version"], capture_output=True, text=True)
-    try:
-        return int(done.stdout.strip().lstrip("v").split(".")[0])
-    except ValueError:
-        return 0
-
-
 def missing_packages():
     missing = []
     for name in PACKAGES:
@@ -75,11 +62,14 @@ def status():
     except OSError:
         release = {}
     missing = missing_packages()
-    items = [{"name": "Ubuntu packages", "ok": not missing, "detail": ", ".join(missing) or "All installed"}]
+    items = [{"name": "Ubuntu packages", "ok": not missing, "detail": ", ".join(missing) or "All installed",
+              "fix": f"sudo apt update && sudo apt install -y {' '.join(missing)}" if missing else ""}]
     major = node_major()
-    items.append({"name": "Node.js", "ok": major >= NODE_MAJOR, "detail": f"v{major}" if major else "Not installed"})
-    for name, label in (("yarn", "Yarn"), ("uv", "uv (Python manager)"), ("bench", "Frappe Bench")):
-        items.append({"name": label, "ok": bool(which(name)), "detail": which(name) or "Not installed"})
+    items.append({"name": "Node.js", "ok": major >= NODE_MAJOR, "detail": f"v{major}" if major else "Not installed", "fix": ""})
+    for name, label, fix in (("yarn", "Yarn", "npm install -g --prefix ~/.local yarn"),
+                             ("uv", "uv (Python manager)", ""), ("bench", "Frappe Bench", "uv tool install frappe-bench")):
+        items.append({"name": label, "ok": bool(which(name)), "detail": which(name) or "Not installed",
+                      "fix": "" if which(name) else fix})
     version = release.get("VERSION_ID", "")
     return {"os": release.get("PRETTY_NAME", "Unknown system"),
             "supported": release.get("ID") == "ubuntu" and version in SUPPORTED_UBUNTU,
@@ -95,45 +85,6 @@ def elevation():
     if shutil.which("pkexec"):
         return ["pkexec"]  # shows Ubuntu's own password window
     raise StepError("pkexec is missing, so administrator rights cannot be requested.")
-
-
-def download(url, target):
-    with urllib.request.urlopen(url, timeout=120) as response, open(target, "wb") as out:
-        shutil.copyfileobj(response, out)
-
-
-def fetch_verified(job, url, sums_url, name, target):
-    """Download a file and check it against the publisher's SHA-256 list."""
-    with urllib.request.urlopen(sums_url, timeout=60) as response:
-        sums = dict(reversed(line.split()) for line in response.read().decode().splitlines() if line.strip())
-    expected = sums.get(name) or sums.get(f"*{name}")
-    job.log(f"Downloading {name}")
-    download(url, target)
-    digest = hashlib.sha256(Path(target).read_bytes()).hexdigest()
-    if digest != expected:
-        Path(target).unlink()
-        raise StepError(f"The download of {name} is damaged. Please retry.")
-
-
-def link(source, name):
-    HOME_BIN.mkdir(parents=True, exist_ok=True)
-    target = HOME_BIN / name
-    if target.is_symlink():
-        target.unlink()
-    if not target.exists():
-        target.symlink_to(source)
-
-
-def unpack(job, url, sums_url, name):
-    TOOLS.mkdir(parents=True, exist_ok=True)
-    archive = TOOLS / name
-    fetch_verified(job, url, sums_url, name, archive)
-    # The system's tar is used because tarfile on Ubuntu 22.04 rejects valid links in the Node archive.
-    listing = subprocess.run(["tar", "-tf", str(archive)], capture_output=True, text=True, check=True).stdout
-    top = listing.split("/", 1)[0]
-    subprocess.run(["tar", "-xf", str(archive), "-C", str(TOOLS)], check=True)
-    archive.unlink()
-    return TOOLS / top
 
 
 class Preparer:
@@ -159,14 +110,7 @@ class Preparer:
 
     async def node(self, job):
         if node_major() < NODE_MAJOR:
-            arch = {"x86_64": "x64", "aarch64": "arm64"}.get(platform.machine())
-            if not arch:
-                raise StepError(f"Unsupported processor: {platform.machine()}")
-            base = f"https://nodejs.org/dist/latest-v{NODE_MAJOR}.x"
-            with urllib.request.urlopen(f"{base}/SHASUMS256.txt", timeout=60) as response:
-                listing = response.read().decode()
-            name = next(line.split()[1] for line in listing.splitlines() if line.endswith(f"-linux-{arch}.tar.xz"))
-            folder = await asyncio.to_thread(unpack, job, f"{base}/{name}", f"{base}/SHASUMS256.txt", name)
+            folder = await asyncio.to_thread(node_folder, job, NODE_MAJOR)
             for tool in ("node", "npm", "npx"):
                 link(folder / "bin" / tool, tool)
         if not which("yarn"):

@@ -1,20 +1,39 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, toRef } from 'vue'
 import { api } from './store'
 import { inventory, open, scan } from './inventory'
 import { date, size } from './format'
 import FolderField from './FolderField.vue'
+import PageHeader from './PageHeader.vue'
 
 const login = reactive({ user: 'root', password: '' })
-const db = ref(null)
+const db = toRef(inventory, 'db') // shared with the Infrastructure page
 const busy = ref(false)
 const error = ref('')
 const folder = ref('')
 const onlyUnused = ref(false)
+const picked = ref([])
+const confirm = ref('')
+const dropped = ref(null)
+
+async function drop() {
+  busy.value = true
+  error.value = ''
+  try {
+    dropped.value = await api('databases/drop', { ...login, names: picked.value, confirm: confirm.value, extra_folders: inventory.extra })
+    picked.value = []
+    confirm.value = ''
+    await readDatabases()
+  } catch (e) {
+    error.value = e.message
+    busy.value = false
+  }
+}
 
 onMounted(open)
 
 async function readDatabases() {
+  picked.value = []
   busy.value = true
   error.value = ''
   try {
@@ -37,8 +56,7 @@ const statuses = { used: '✓ In use', orphan: '⚠ No site found', other: 'Not 
 </script>
 
 <template>
-  <h1>Storage</h1>
-  <p class="lead">What benches and databases take up. This page only reads; it deletes nothing.</p>
+  <PageHeader icon="Storage" title="Storage" text="What benches and databases take up, and which databases nothing uses." />
   <p v-if="inventory.error" class="bad" role="alert">⚠ {{ inventory.error }}</p>
   <p v-if="inventory.data?.measured_at" class="muted">Measured {{ new Date(inventory.data.measured_at * 1000).toLocaleString() }}. Use Rescan for current sizes.</p>
   <p v-if="inventory.loading" role="status">Measuring folders… large benches can take a minute.</p>
@@ -78,13 +96,25 @@ const statuses = { used: '✓ In use', orphan: '⚠ No site found', other: 'Not 
       They are often left after a bench folder is deleted. A bench outside the searched folders looks the same, so check and back up before removing anything.</p>
     <label class="check"><input v-model="onlyUnused" type="checkbox" /> Show only databases with no site</label>
     <table>
-      <thead><tr><th>Database</th><th>Status</th><th>Site</th><th class="num">Size</th></tr></thead>
+      <thead><tr><th><span class="sr">Select</span></th><th>Database</th><th>Status</th><th>Site</th><th class="num">Size</th></tr></thead>
       <tbody>
-        <tr v-for="d in rows" :key="d.name"><td>{{ d.name }}</td><td>{{ statuses[d.status] }}</td>
+        <tr v-for="d in rows" :key="d.name">
+          <td><input v-if="d.status === 'orphan'" v-model="picked" type="checkbox" :value="d.name" :aria-label="`Select ${d.name}`" /></td><td>{{ d.name }}</td><td>{{ statuses[d.status] }}</td>
           <td>{{ d.site || '—' }}</td><td class="num">{{ size(d.size) }}</td></tr>
       </tbody>
     </table>
+    <div v-if="picked.length" class="panel confirm">
+      <strong>{{ picked.length }} database(s) selected</strong>
+      <p>Each one is backed up to <b>benchcraft-backups</b> in your home folder, then dropped.</p>
+      <label>Type DELETE to confirm <input v-model="confirm" autocomplete="off" /></label>
+      <button class="danger" :disabled="busy || confirm !== 'DELETE'" @click="drop">{{ busy ? 'Backing up and dropping…' : 'Back up and drop' }}</button>
+    </div>
   </template>
+  <div v-if="dropped" class="finding good" role="status">
+    <strong>✓ Dropped {{ dropped.removed.length }} database(s)</strong>
+    <p>Backups: {{ dropped.backup }}</p>
+    <p v-for="f in dropped.failed" :key="f" class="bad">⚠ {{ f }}</p>
+  </div>
 
   <h2>Search another folder</h2>
   <p><small>Searched: {{ inventory.data?.roots.join(', ') }} (up to four levels deep).</small></p>
