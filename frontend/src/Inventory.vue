@@ -1,11 +1,12 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { api, removal } from './store'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { api, newSite, removal } from './store'
 import BenchPrograms from './BenchPrograms.vue'
 import { inventory, open, scan } from './inventory'
 import { date, size } from './format'
 import PageHeader from './PageHeader.vue'
 import RemoveBench from './RemoveBench.vue'
+import Sites from './Sites.vue'
 import BenchLog from './BenchLog.vue'
 
 const props = defineProps({ page: String })
@@ -13,8 +14,6 @@ const started = ref([])
 const problem = ref('')
 const removing = ref(null)
 const logOf = ref(null)
-// The list is measured again once a removal ends.
-watch(() => removal.task?.status, (status, before) => before === 'running' && scan())
 const busy = (b) => removal.task?.status === 'running' && removal.task.path === b.path
 async function control(action, path) {
   problem.value = ''
@@ -48,11 +47,11 @@ onUnmounted(() => {
 const web = (b) => live.value[b.path]?.web
 const programs = (b) => live.value[b.path]?.programs || []
 const status = (b) => (web(b) ? '● Running' : started.value.includes(b.path) ? '◔ Starting' : '○ Stopped')
-const sites = computed(() => (inventory.data?.benches || []).flatMap((b) => b.sites.map((s) => ({ ...s, bench: b }))))
 </script>
 
 <template>
   <PageHeader :icon="page" :title="page" :text="`${page} found on this computer.`">
+    <button v-if="page === 'Sites'" class="secondary" @click="newSite.with = {}">New site</button>
     <button class="secondary" :disabled="inventory.loading" @click="scan">Scan again</button>
   </PageHeader>
   <RemoveBench v-if="removing" :bench="removing" @close="removing = null" />
@@ -60,8 +59,9 @@ const sites = computed(() => (inventory.data?.benches || []).flatMap((b) => b.si
   <p v-if="problem" class="bad" role="alert">⚠ {{ problem }}</p>
   <p v-if="inventory.loading" role="status">Scanning…</p>
   <template v-if="inventory.data">
-    <div class="tablewrap">
-    <table v-if="page === 'Benches'" class="benches">
+    <Sites v-if="page === 'Sites'" :live="live" />
+    <div v-else class="tablewrap">
+    <table class="benches">
       <thead><tr><th>Bench</th><th>Status</th><th>Apps</th><th>Last log</th><th class="num">Size</th><th></th></tr></thead>
       <tbody>
         <template v-for="b in inventory.data.benches" :key="b.path">
@@ -78,6 +78,7 @@ const sites = computed(() => (inventory.data?.benches || []).flatMap((b) => b.si
             </template>
             <template v-else>
               <button class="secondary" :disabled="web(b) || busy(b)" @click="control('start', b.path)">Start</button>
+              <button class="link" :disabled="busy(b)" @click="newSite.with = { bench: b.path }">New site</button>
               <button class="link danger-text" :disabled="!!programs(b).length || busy(b)" :title="programs(b).length ? 'Stop the programs running in this bench first' : ''"
                 @click="removing = b">Remove</button>
             </template>
@@ -87,15 +88,8 @@ const sites = computed(() => (inventory.data?.benches || []).flatMap((b) => b.si
         </template>
       </tbody>
     </table>
-    <table v-else>
-      <thead><tr><th>Site</th><th>Bench</th><th>Database</th><th class="num">Files size</th></tr></thead>
-      <tbody>
-        <tr v-for="s in sites" :key="s.path"><td>{{ s.name }}</td><td>{{ s.bench.name }}</td><td>{{ s.database || '—' }}</td>
-          <td class="num">{{ size(s.size) }}</td></tr>
-      </tbody>
-    </table>
     </div>
     <BenchLog v-if="logOf && page === 'Benches'" :key="logOf.path" :path="logOf.path" :name="logOf.name" @close="logOf = null" />
-    <p v-if="!(page === 'Benches' ? inventory.data.benches : sites).length">Nothing found. Add a folder on the Storage page.</p>
+    <p v-if="page === 'Benches' && !inventory.data.benches.length">Nothing found. Add a folder on the Storage page.</p>
   </template>
 </template>

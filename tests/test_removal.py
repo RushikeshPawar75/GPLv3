@@ -118,3 +118,24 @@ def test_reports_progress_up_to_the_end(database, tmp_path):
     seen = []
     removal.remove_bench(bench, "b3", "t", "pw", [bench], [], progress=lambda percent, text: seen.append(percent))
     assert seen == sorted(seen) and seen[0] == 0 and seen[-1] == 95 and not bench.exists()
+
+
+def test_drops_one_site_and_keeps_the_rest(database, tmp_path):
+    frappe_database(database, "_gone")
+    frappe_database(database, "_stays")
+    bench = make_bench(tmp_path, "b4", "_gone")
+    other = bench / "sites" / "other"
+    other.mkdir()
+    (other / "site_config.json").write_text('{"db_name": "_stays"}')
+    gone = next(s for s in removal.inventory.site_databases(bench) if s["database"] == "_gone")["name"]
+    (bench / "sites" / "currentsite.txt").write_text(gone)
+    with pytest.raises(ValueError):
+        removal.drop_site(bench, gone, "wrong", "t", "pw", [bench], [])
+    with pytest.raises(ValueError):  # no backup possible, so nothing is dropped
+        removal.drop_site(bench, gone, gone, "t", "wrong", [bench], [])
+    assert (bench / "sites" / gone).exists()
+    result = removal.drop_site(bench, gone, gone, "t", "pw", [bench], [])
+    assert not (bench / "sites" / gone).exists() and other.exists() and not (bench / "sites" / "currentsite.txt").exists()
+    left = database("show databases")
+    assert "_gone" not in left and "_stays" in left
+    assert (Path(result["backup"]) / "_gone.sql.gz").exists() and (Path(result["backup"]) / f"{gone}-site.tar.gz").exists()

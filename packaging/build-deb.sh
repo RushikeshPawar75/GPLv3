@@ -3,7 +3,7 @@
 # Building needs Node (for the screens), uv (to pick the libraries) and internet.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION=0.2.3
+VERSION=0.4.0
 # The Python of Ubuntu 22.04, 24.04 and 26.04.
 PYTHONS="3.10 3.12 3.14"
 (cd frontend && { [ -d node_modules ] || npm install --silent; } && npm run --silent build)
@@ -41,7 +41,7 @@ Package: benchcraft
 Version: $VERSION
 Architecture: amd64
 Maintainer: BenchCraft maintainers <noreply@example.com>
-Depends: python3 (>= 3.10), python3-venv, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, ca-certificates, git, pkexec | policykit-1
+Depends: python3 (>= 3.10), python3-venv, python3-gi, file, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, ca-certificates, git, pkexec | policykit-1
 Section: devel
 Priority: optional
 Description: Set up Frappe and ERPNext step by step

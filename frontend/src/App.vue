@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, ref, toRef } from 'vue'
-import { api, load, state } from './store'
+import { api, load, newSite, state } from './store'
 import Logo from './Logo.vue'
 import Wizard from './Wizard.vue'
 import Icon from './Icon.vue'
@@ -14,8 +14,11 @@ import Performance from './Performance.vue'
 import Backups from './Backups.vue'
 import Infrastructure from './Infrastructure.vue'
 import RemovalProgress from './RemovalProgress.vue'
+import RestoreProgress from './RestoreProgress.vue'
+import BackupFiles from './BackupFiles.vue'
+import NewSite from './NewSite.vue'
 
-const groups = [['Monitor', ['Dashboard', 'Performance', 'Infrastructure', 'Storage', 'Cleanup']], ['Manage', ['System setup', 'New setup', 'Benches', 'Sites', 'Backups', 'History']]]
+const groups = [['Monitor', ['Dashboard', 'Performance', 'Infrastructure', 'Storage', 'Cleanup']], ['Manage', ['System setup', 'New setup', 'Benches', 'Sites', 'Backups', 'Backup files', 'History']]]
 const page = toRef(state, 'page')
 const theme = ref(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
 const apply = () => (document.documentElement.dataset.theme = theme.value)
@@ -37,7 +40,8 @@ onMounted(async () => {
 
 <template>
   <div class="shell">
-    <RemovalProgress />
+    <div class="tasks"><RestoreProgress /><RemovalProgress /></div>
+    <NewSite v-if="newSite.with" />
     <aside>
       <div class="brand">
         <Logo />
@@ -64,6 +68,7 @@ onMounted(async () => {
         <History v-else-if="page === 'History'" />
         <Performance v-else-if="page === 'Performance'" />
         <Backups v-else-if="page === 'Backups'" />
+        <BackupFiles v-else-if="page === 'Backup files'" />
         <Infrastructure v-else-if="page === 'Infrastructure'" />
         <Inventory v-else-if="page === 'Benches' || page === 'Sites'" :key="page" :page="page" />
       </template>

@@ -13,11 +13,12 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from . import backups, cleanup, fixes, folders, gitrefs, history, inventory, monitor, perf, removal, runner, settings, system
+from . import backupfiles, backups, cleanup, fixes, folders, gitrefs, history, inventory, monitor, perf, removal, runner, settings, system
 from .catalog import APPS, FRAPPE, VERSIONS
 from .installer import Installer
 from .jobs import Job
 from .prepare import Preparer, status as setup_status
+from .restore import Restorer, bench_apps, frappe_version, space_needed
 
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
@@ -52,6 +53,35 @@ class Prepare(BaseModel):
 
 class BenchPath(BaseModel):
     path: str
+    extra_folders: list[str] = []
+
+
+class DropSite(BaseModel):
+    path: str
+    site: str
+    confirm: str
+    backup: bool = True
+    user: str = "root"
+    password: str = ""
+    extra_folders: list[str] = []
+
+
+class DeleteFiles(BaseModel):
+    ids: list[str]
+    confirm: str
+    extra_folders: list[str] = []
+
+
+class NewSite(BaseModel):
+    path: str
+    site: str
+    admin_password: str = Field(min_length=1)
+    user: str = Field(pattern=r"^[A-Za-z0-9_.-]+$")
+    password: str = Field(min_length=1)
+    files: list[str] = []  # ids of the backup files to restore; none makes an empty site
+    apps: list[str] = []
+    quiet: bool = True
+    use: bool = True  # make it the site the bench serves
     extra_folders: list[str] = []
 
 
@@ -176,6 +206,7 @@ def create_app(token=None, installer=Installer):
     app.state.job = None
     app.state.setup = None
     app.state.installer = None
+    app.state.restore = None
 
     def valid(value):
         return secrets.compare_digest((value or "").encode(), token.encode())
@@ -263,16 +294,17 @@ def create_app(token=None, installer=Installer):
     def removal_status():
         return removal_state or None
 
-    @app.post("/api/benches/remove", dependencies=[Depends(auth)])
-    def remove(request: RemoveBench):
-        chosen = chosen_bench(request.path, request.extra_folders)
-        benches, running = all_benches(request.extra_folders), running_now()
+    def in_background(name, path, backup, action):
+        """Run a removal outside the request, so the app can be used while it works."""
+        restoring = app.state.restore
+        if restoring and restoring.status == "running" and restoring.bench == path:
+            raise HTTPException(409, "Wait for the restore in this bench to finish")
         with removal_lock:
             if removal_state.get("status") == "running":
                 raise HTTPException(409, f"Wait until {removal_state['name']} has been removed")
             previous = dict(removal_state)
             removal_state.clear()
-            removal_state.update(name=chosen.name, path=str(chosen), status="running", percent=0, step="Checking")
+            removal_state.update(name=name, path=path, backup=backup, status="running", percent=0, step="Checking")
         ready, refused = threading.Event(), []
 
         def progress(percent, text):
@@ -281,10 +313,9 @@ def create_app(token=None, installer=Installer):
 
         def work():
             try:
-                result = removal.remove_bench(chosen, request.confirm, request.user, request.password,
-                                              benches, running, request.backup, progress)
+                result = action(progress)
                 removal_state.update(status="done", percent=100, step="Finished", result=result)
-                notify(f"{chosen.name} was removed")
+                notify(f"{name} was removed")
             except Exception as error:  # the screen must always learn how it ended
                 if not ready.is_set():
                     refused.append(error)  # nothing has been changed yet, so the dialog reports it
@@ -292,7 +323,7 @@ def create_app(token=None, installer=Installer):
                     removal_state.update(previous)
                 else:
                     removal_state.update(status="failed", error=str(error) or type(error).__name__)
-                    notify(f"{chosen.name} could not be removed")
+                    notify(f"{name} could not be removed")
             finally:
                 inventory.forget()
                 ready.set()
@@ -303,6 +334,97 @@ def create_app(token=None, installer=Installer):
         if refused:
             raise HTTPException(400, str(refused[0]))
         return removal_state
+
+    @app.post("/api/benches/remove", dependencies=[Depends(auth)])
+    def remove(request: RemoveBench):
+        chosen = chosen_bench(request.path, request.extra_folders)
+        benches, running = all_benches(request.extra_folders), running_now()
+        return in_background(chosen.name, str(chosen), request.backup, lambda progress: removal.remove_bench(
+            chosen, request.confirm, request.user, request.password, benches, running, request.backup, progress))
+
+    @app.post("/api/sites/drop", dependencies=[Depends(auth)])
+    def drop_site(request: DropSite):
+        chosen = chosen_bench(request.path, request.extra_folders)
+        benches, running = all_benches(request.extra_folders), running_now()
+        return in_background(request.site, str(chosen), request.backup, lambda progress: removal.drop_site(
+            chosen, request.site, request.confirm, request.user, request.password, benches, running,
+            request.backup, progress))
+
+    def backup_roots(extra):
+        return scan_roots(extra)
+
+    @app.post("/api/backupfiles", dependencies=[Depends(auth)])
+    def backup_files(request: Scan):
+        return {"sets": backupfiles.find(backup_roots(request.extra_folders)), "free": shutil.disk_usage(Path.home()).free}
+
+    @app.post("/api/backupfiles/delete", dependencies=[Depends(auth)])
+    def delete_backup_files(request: DeleteFiles):
+        if request.confirm != "DELETE":
+            raise HTTPException(400, "Type DELETE to confirm")
+        files = checked(lambda _: backupfiles.lookup(backup_roots(request.extra_folders), request.ids), None)
+        restoring = app.state.restore
+        if restoring and restoring.status == "running" and restoring.sources & {f["path"] for f in files}:
+            raise HTTPException(409, "A selected file is being restored")
+        name = files[0]["name"] if len(files) == 1 else f"{len(files)} files"
+        return in_background(name, "", False, lambda progress: backupfiles.delete(files, progress))
+
+    @app.post("/api/restore/info", dependencies=[Depends(auth)])
+    def restore_info(bench: BenchPath):
+        chosen = chosen_bench(bench.path, bench.extra_folders)
+        return {"version": frappe_version(chosen), "apps": bench_apps(chosen), "free": shutil.disk_usage(chosen).free}
+
+    @app.get("/api/restore", dependencies=[Depends(auth)])
+    async def restoring_now():
+        job = app.state.restore
+        return {**job.snapshot(), "name": job.name} if job else None
+
+    @app.post("/api/restore", dependencies=[Depends(auth)])
+    async def new_site(request: NewSite):
+        if any(j and j.status == "running" for j in (app.state.restore, app.state.job, app.state.setup)):
+            raise HTTPException(409, "Wait for the running installation or restore to finish")
+
+        def prepare():
+            chosen = chosen_bench(request.path, request.extra_folders)
+            if removal_state.get("status") == "running" and removal_state["path"] == str(chosen):
+                raise ValueError("Wait for the removal in this bench to finish")
+            found = backupfiles.lookup(backup_roots(request.extra_folders), request.files) if request.files else []
+            files = {f["kind"]: f for f in found}
+            if len(files) != len(found) or (found and "database" not in files):
+                raise ValueError("Choose one database backup, and at most one file of each other kind")
+            return Restorer(chosen, request.site, request.admin_password, request.user, request.password, files,
+                            request.apps, request.quiet, request.use)
+
+        try:
+            restorer = await asyncio.to_thread(prepare)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        save = history.record("restore", f"{request.site} in {restorer.bench.name}")
+
+        def finished(job):
+            save(job)
+            inventory.forget()
+            if job.status != "cancelled":
+                notify(f"{request.site} is ready" if job.status == "done" else f"{request.site} could not be created")
+
+        job = Job(restorer.steps(), [request.admin_password, request.password], finished)
+        job.name, job.bench = request.site, str(restorer.bench)
+        job.sources = {f["path"] for f in restorer.files.values()}
+        app.state.restore = job
+        job.start()
+        return {**job.snapshot(), "name": job.name}
+
+    @app.post("/api/restore/{action}", dependencies=[Depends(auth)])
+    async def restore_action(action: str):
+        job = app.state.restore
+        if not job or action not in ("cancel", "retry", "close"):
+            raise HTTPException(404, "Nothing to do")
+        if action == "close":
+            if job.status == "running":
+                raise HTTPException(409, "It is still running")
+            app.state.restore = None
+            return None
+        getattr(job, action)()
+        return {**job.snapshot(), "name": job.name}
 
     @app.get("/api/settings", dependencies=[Depends(auth)])
     def read_settings():

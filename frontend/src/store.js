@@ -58,6 +58,20 @@ export async function watchRemoval() {
   if (removal.task?.status === 'running') setTimeout(watchRemoval, 1000)
 }
 
+// A site being created or restored. It carries on while the user works elsewhere.
+export const restore = reactive({ job: null })
+// What the "New site" window was opened with, or null while it is closed.
+export const newSite = reactive({ with: null })
+
+export async function watchRestore() {
+  try {
+    restore.job = await api('restore')
+  } catch {
+    // Tried again below.
+  }
+  if (restore.job?.status === 'running') setTimeout(watchRestore, 1000)
+}
+
 export function watchJob() {
   const socket = new WebSocket(`ws://${location.host}/api/job/stream`)
   socket.onopen = () => socket.send(token)
@@ -73,6 +87,7 @@ export async function load() {
     form.files_path ||= `${home}/benchcraft/files`
     state.job = await api('job')
     watchRemoval()
+    watchRestore()
     if (state.job) {
       state.step = state.reached = 4
       if (state.job.status === 'running') watchJob()

@@ -324,7 +324,99 @@ dialog .actions { position: sticky; bottom: -22px; background: var(--panel); pad
 .proglist code { display: block; font-size: .78rem; overflow-wrap: anywhere; color: var(--muted); }
 .proglist small { display: inline; min-width: 0; }
 
-.removal { position: fixed; right: 20px; bottom: 20px; z-index: 20; width: min(360px, calc(100vw - 40px)); display: grid; gap: 6px; box-shadow: 0 10px 30px rgb(0 0 0 / .25); }
-.removal progress { width: 100%; }
+/* Deleting: dialog and progress */
+.danger-dialog { padding: 0; width: min(540px, 94vw); max-height: 94vh; }
+.danger-dialog > header { display: flex; gap: 14px; align-items: center; padding: 14px 24px; color: #fff; background: linear-gradient(120deg, #7f1d1d, #b91c1c 55%, #4338ca); }
+.danger-dialog > header h2 { margin: 0; font-size: 1.2rem; overflow-wrap: anywhere; }
+.danger-dialog > header p { margin: 2px 0 0; color: #fee2e2; font-size: .85rem; }
+.danger-dialog form { padding: 12px 24px 0; }
+.danger-dialog .mark, .removal .mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; background: #ffffff22; font-weight: 700; }
+.facts { display: grid; grid-template-columns: 76px 1fr; gap: 4px 12px; margin: 0 0 10px; padding: 8px 14px; border-radius: 12px; background: var(--soft); font-size: .85rem; }
+.facts dd { font-weight: 600; }
+.choices { display: grid; gap: 6px; margin-bottom: 10px; }
+.choices legend { font-size: .85rem; }
+.choices label { display: flex; gap: 10px; align-items: flex-start; padding: 7px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.choices label > span { flex: 1; }
+.choices small { display: block; font-size: .8rem; }
+.choices em { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--soft); color: var(--ok); font-size: .7rem; font-style: normal; }
+.choices label.picked { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.choices label.risky.picked { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+.choices label.risky.picked strong { color: var(--bad); }
+.danger-dialog .login label { flex: 1; min-width: 0; }
+.danger-dialog code { color: var(--bad); user-select: all; }
+.danger-dialog .login { margin-bottom: 8px; }
+.danger-dialog .actions { bottom: 0; margin: 0; padding: 10px 0 12px; border-top: 1px solid var(--line); }
+.tasks { position: fixed; right: 20px; bottom: 20px; z-index: 20; display: grid; gap: 10px; width: min(380px, calc(100vw - 40px)); }
+.removal { display: grid; gap: 8px; padding: 16px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 18px 48px #0f172a40; animation: rise .22s ease-out; }
+.removal header { display: flex; align-items: center; gap: 12px; }
+.removal header > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.removal header small { display: block; font-size: .8rem; }
+.removal header b { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.removal .mark { color: #fff; background: linear-gradient(135deg, #4338ca, #0f766e); }
+.removal.done .mark { background: #15803d; }
+.removal.failed .mark { background: #b91c1c; }
+.removal progress { width: 100%; height: 8px; margin: 2px 0; }
+.removal ol { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.removal li { flex: 1; padding-top: 5px; border-top: 3px solid var(--line); font-size: .74rem; color: var(--muted); }
+.removal li.done { border-color: var(--accent); }
+.removal li.running { border-color: var(--primary); color: var(--text); font-weight: 600; }
 .removal small { overflow-wrap: anywhere; }
 .removal button { justify-self: end; }
+
+/* Sites */
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.stats div { padding: 14px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.stats small { display: block; font-size: .78rem; }
+.stats strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.filters { display: flex; gap: 10px; margin-bottom: 12px; }
+.filters .search { margin: 0; flex: 1; min-width: 0; }
+.sites td { vertical-align: middle; }
+.sitename { display: flex; align-items: center; gap: 10px; }
+.sitename .chip { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 9px; background: var(--soft); color: var(--primary); }
+.sites code { font-size: .8rem; color: var(--muted); }
+.share { display: block; width: 90px; height: 4px; margin: 4px 0 0 auto; border-radius: 2px; background: var(--soft); }
+.share i { display: block; height: 100%; border-radius: 2px; background: var(--primary); }
+.drop { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-color: var(--line); color: var(--bad); white-space: nowrap; }
+.drop:not(:disabled):hover { border-color: var(--bad); background: var(--panel); }
+.sites td small { min-width: 0; }
+.pagehead .tools { display: flex; gap: 8px; }
+.restoring .actions { margin: 0; align-items: center; }
+.working { display: block; height: 3px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--primary), transparent) var(--soft); background-size: 40% 100%; background-repeat: no-repeat; animation: sweep 1.4s linear infinite; }
+@keyframes sweep { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+
+/* New site */
+.newsite { padding: 0; width: min(720px, 94vw); max-height: 94vh; }
+.newsite > header { display: flex; gap: 14px; align-items: center; padding: 14px 24px; color: #fff; background: linear-gradient(120deg, #312e81, #4338ca 55%, #0f766e); }
+.newsite > header h2 { margin: 0; font-size: 1.2rem; }
+.newsite > header p { margin: 2px 0 0; color: #e0e7ff; font-size: .85rem; }
+.newsite .mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; background: #ffffff22; }
+.newsite form { padding: 16px 24px 0; }
+.newsite .grid { grid-template-columns: 1fr 1fr; gap: 10px 16px; margin-bottom: 14px; }
+.newsite select { width: 100%; min-width: 0; }
+.newsite .field small { overflow-wrap: anywhere; }
+.two-up { grid-template-columns: 1fr 1fr; }
+.two-up legend { grid-column: 1 / -1; }
+.appchecks { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; }
+.backuplist { list-style: none; margin: 0 0 10px; padding: 4px; max-height: 210px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; }
+.backuplist label { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
+.backuplist label.picked { background: var(--soft); box-shadow: inset 0 0 0 1px var(--primary); }
+.backuplist span { min-width: 0; overflow-wrap: anywhere; font-size: .85rem; }
+.backuplist small { display: block; }
+.extras { display: grid; gap: 6px; margin-bottom: 8px; font-size: .9rem; }
+.extras p { margin: 0; }
+.newsite .actions { position: sticky; bottom: 0; align-items: center; margin: 0; padding: 10px 0 12px; border-top: 1px solid var(--line); background: var(--panel); }
+.why { flex: 1; }
+.details-dialog { width: min(820px, 94vw); }
+
+/* Backup files */
+.backupset { margin-bottom: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.backupset header { display: grid; grid-template-columns: auto 1fr auto auto; gap: 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.backupset header div { min-width: 0; overflow-wrap: anywhere; }
+.backupset header small { display: block; font-size: .78rem; }
+.backupset > label { display: grid; grid-template-columns: auto 110px 1fr auto; gap: 12px; align-items: center; padding: 7px 16px 7px 28px; font-size: .84rem; cursor: pointer; }
+.backupset > label:hover, .backupset > label.picked { background: var(--soft); }
+.backupset .kind { font-weight: 600; }
+.backupset .file { min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
+.restore { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; white-space: nowrap; }
+.deletelist { max-height: 120px; overflow-y: auto; margin: 0 0 10px; padding-left: 18px; font-size: .82rem; overflow-wrap: anywhere; }
+@media (max-width: 800px) { .newsite .grid, .two-up { grid-template-columns: 1fr; } .backupset > label { grid-template-columns: auto 1fr auto; } .backupset .file { grid-column: 2 / -1; } }

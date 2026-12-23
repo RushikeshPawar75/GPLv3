@@ -47,8 +47,9 @@ def main():
     webview.create_window("BenchCraft", url, width=1180, height=780, min_size=(900, 620), confirm_close=True,
                           localization={"global.quitConfirmation": "Close BenchCraft? A running installation and benches started here will stop."})
     webview.start(gui="gtk")
-    if app.state.job:
-        app.state.job.cancel()
+    for job in (app.state.job, app.state.restore):
+        if job:
+            job.cancel()
     runner.stop_all()
     server.should_exit = True
 

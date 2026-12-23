@@ -2,6 +2,7 @@
 if a wanted backup fails, nothing is removed."""
 
 import gzip
+import json
 import os
 import re
 import shutil
@@ -167,3 +168,61 @@ def remove_bench(bench, confirm, user, password, benches, running, backup=True, 
         except ValueError as error:
             failed.append(f"{name}: {error}")
     return {"removed": [bench.name, *databases], "failed": failed, "backup": str(folder) if folder else ""}
+
+
+def _forget_default(bench, name):
+    """Stop the bench from pointing at a site that no longer exists."""
+    current = bench / "sites" / "currentsite.txt"
+    if current.is_file() and current.read_text().strip() == name:
+        current.unlink()
+    config = bench / "sites" / "common_site_config.json"
+    try:
+        values = json.loads(config.read_text())
+    except (OSError, ValueError):
+        return
+    if values.get("default_site") == name:
+        del values["default_site"]
+        config.write_text(json.dumps(values, indent=1))
+
+
+def drop_site(bench, name, confirm, user, password, benches, running, backup=True, progress=lambda percent, text: None):
+    if confirm != name:
+        raise ValueError(f"Type {name} to confirm")
+    if inventory.is_running(bench, running):
+        raise ValueError("Stop this bench first")
+    described = _describe(benches)
+    site = next((s for s in inventory.site_databases(bench) if s["name"] == name), None)
+    if not site:
+        raise ValueError("Unknown site")
+    path = Path(site["path"])
+    if path.is_symlink():
+        raise ValueError(f"{name} is a link to another folder, so it is not dropped here")
+    others = {s["database"] for b in described for s in b["sites"] if s["path"] != site["path"]}
+    _, rows = inventory.query_databases(user, password)
+    database = site["database"]
+    shared = database in others
+    if shared or database not in {row[0] for row in rows} or not re.match(NAME, database):
+        database = None
+    folder = _backup_folder() if backup else None
+    progress(0, "Starting")
+    if folder:
+        if database:
+            progress(10, "Backing up the database")
+            dump(database, folder, user, password)
+        progress(35, "Saving site files")
+        archive = folder / f"{name}-site.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(path, arcname=name)
+        archive.chmod(0o600)
+    progress(60 if folder else 0, "Deleting site files")
+    shutil.rmtree(path)
+    _forget_default(bench, name)
+    progress(95, "Removing the database")
+    failed = [f"{site['database']} was kept because another site uses it"] if shared else []
+    if database:
+        try:
+            _drop(database, user, password)
+        except ValueError as error:
+            failed.append(f"{database}: {error}")
+    return {"removed": [name, *([database] if database else [])], "failed": failed,
+            "backup": str(folder) if folder else ""}

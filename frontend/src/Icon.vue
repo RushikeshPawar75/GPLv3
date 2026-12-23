@@ -17,6 +17,7 @@ const paths = {
   Disk: 'M4 6h16v12H4zM4 13h16M8 15.500h.1M11 15.500h.1',
   Performance: 'M12 13l4-5M4 18a9 9 0 1116 0zM12 13a1 1 0 100 .1',
   Apps: 'M3 5h18v14H3zM3 9h18M6 7h.1M9 7h.1',
+  'Backup files': 'M6 3h9l4 4v14H6zM15 3v4h4M12 11v6M9.5 14.500L12 17l2.500-2.500',
   Logs: 'M6 3h9l4 4v14H6zM9 11h7M9 15h7',
   Settings: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4v6M8 14v6',
 }
