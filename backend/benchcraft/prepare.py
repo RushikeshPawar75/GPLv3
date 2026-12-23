@@ -1,13 +1,14 @@
 """Set up a fresh Ubuntu computer with everything Frappe needs."""
 
 import asyncio
+import hashlib
 import os
 import platform
 import shutil
 import subprocess
 from pathlib import Path
 
-from .downloads import HOME_BIN, link, node_folder, unpack
+from .downloads import HOME_BIN, TOOLS, download, link, node_folder, unpack
 from .installer import clean_env, node_major
 from .jobs import StepError
 
@@ -17,12 +18,27 @@ PACKAGES = ["git", "curl", "xz-utils", "build-essential", "pkg-config", "python3
             "libffi-dev", "libssl-dev", "libmariadb-dev", "mariadb-server", "mariadb-client",
             "redis-server", "cron", "xvfb", "libfontconfig1", "wkhtmltopdf"]
 
+# Ubuntu releases that still ship wkhtmltopdf (it prints PDFs). Newer ones get the publisher's package.
+SHIPS_PDF = ("22.04", "24.04")
+PDF_URL = "https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/wkhtmltox_0.12.6.1-3.jammy_{}.deb"
+PDF_SHA256 = {"x86_64": ("amd64", "4f723b2691ad8638a9df960e0421d346d7315083e3583a334f33362280ddba15"),
+              "aarch64": ("arm64", "2095f20256661ebf0983b9311168596c9d012666e21a94bc24f304db6ac69ec5")}
+
 # Runs as administrator. It is fixed text: package names arrive as arguments and the
 # database password on standard input, so neither can change what it does.
 ROOT_SCRIPT = r"""
 set -e
 export DEBIAN_FRONTEND=noninteractive
 IFS= read -r DB_PASSWORD || true
+if [ "${1-}" = "--pdf" ]; then
+  # Checked again here, on a copy only the administrator can change.
+  copy=$(mktemp -d)
+  cp "$2" "$copy/wkhtmltox.deb"
+  echo "$3  $copy/wkhtmltox.deb" | sha256sum -c --quiet
+  chmod 755 "$copy"
+  shift 3
+  set -- "$@" "$copy/wkhtmltox.deb"
+fi
 if [ "$#" -gt 0 ]; then
   apt-get update
   apt-get install -y "$@"
@@ -47,23 +63,50 @@ def which(name):
     return shutil.which(name, path=clean_env()["PATH"])
 
 
+def os_release():
+    try:
+        return platform.freedesktop_os_release()
+    except OSError:
+        return {}
+
+
 def missing_packages():
     missing = []
     for name in PACKAGES:
+        if name == "wkhtmltopdf" and shutil.which(name):  # also met by the publisher's package
+            continue
         done = subprocess.run(["dpkg-query", "-W", "-f=${Status}", name], capture_output=True, text=True)
         if "install ok installed" not in done.stdout:
             missing.append(name)
     return missing
 
 
+def from_publisher(missing):
+    """Whether the PDF tool has to come from its publisher on this release."""
+    return "wkhtmltopdf" in missing and os_release().get("VERSION_ID") not in SHIPS_PDF
+
+
+def pdf_package(job):
+    """Download the publisher's package and return the arguments that make the root script install it."""
+    if platform.machine() not in PDF_SHA256:
+        raise StepError(f"Unsupported processor: {platform.machine()}")
+    arch, expected = PDF_SHA256[platform.machine()]
+    TOOLS.mkdir(parents=True, exist_ok=True)
+    target = TOOLS / f"wkhtmltox_{arch}.deb"
+    job.log("Downloading wkhtmltopdf from its publisher")
+    download(PDF_URL.format(arch), target)
+    if hashlib.sha256(target.read_bytes()).hexdigest() != expected:
+        target.unlink()
+        raise StepError("The download of wkhtmltopdf is damaged. Please retry.")
+    return ["--pdf", str(target), expected]
+
+
 def status():
-    try:
-        release = platform.freedesktop_os_release()
-    except OSError:
-        release = {}
+    release = os_release()
     missing = missing_packages()
+    by_apt = [m for m in missing if not (m == "wkhtmltopdf" and from_publisher(missing))]
     items = [{"name": "Ubuntu packages", "ok": not missing, "detail": ", ".join(missing) or "All installed",
-              "fix": f"sudo apt update && sudo apt install -y {' '.join(missing)}" if missing else ""}]
+              "fix": f"sudo apt update && sudo apt install -y {' '.join(by_apt)}" if by_apt else ""}]
     major = node_major()
     items.append({"name": "Node.js", "ok": major >= NODE_MAJOR, "detail": f"v{major}" if major else "Not installed", "fix": ""})
     for name, label, fix in (("yarn", "Yarn", "npm install -g --prefix ~/.local yarn"),
@@ -103,7 +146,11 @@ class Preparer:
             return
         job.locked = True  # an administrator task cannot be stopped from here
         try:
-            await job.run([*elevation(), "/bin/bash", "-c", ROOT_SCRIPT, "benchcraft-setup", *missing],
+            packages = missing
+            if from_publisher(missing):
+                extra = await asyncio.to_thread(pdf_package, job)
+                packages = [*extra, *(m for m in missing if m != "wkhtmltopdf")]
+            await job.run([*elevation(), "/bin/bash", "-c", ROOT_SCRIPT, "benchcraft-setup", *packages],
                           env=clean_env(), stdin=f"{self.db_password}\n")
         finally:
             job.locked = False
