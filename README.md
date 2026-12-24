@@ -2,33 +2,79 @@
 
 Desktop app for setting up Frappe and ERPNext on Ubuntu 22.04, 24.04 or 26.04.
 
-## Install on a new computer
+## Install
 
-    sudo apt update
-    sudo apt install ./benchcraft_0.4.0_amd64.deb
+You need Ubuntu 22.04, 24.04 or 26.04 on a 64-bit Intel or AMD computer, internet, and your computer password.
 
-Open **BenchCraft** from the applications menu, run **System setup**, then **New setup**.
+The installer (`.deb`) is **not** part of the code, so `apt` cannot install it until you have the file.
+Use **one** of the two ways below.
 
-The `.deb` is not stored in this repository. Build it with `packaging/build-deb.sh`, or get it from a colleague.
+### Way 1: you were given the `.deb` file
 
-1. **System setup** installs MariaDB, Redis, Node, Yarn, uv and Bench. Ubuntu asks for your computer password.
-   Tick **Prepare the database** only on a new computer: it sets the MariaDB root password.
-2. **New setup** creates a bench, a site and, if you choose, demo data.
-3. Press **Start site** and sign in as `Administrator`.
+Copy it to your `Downloads` folder, then run:
+
+```bash
+cd ~/Downloads
+ls benchcraft_*_amd64.deb      # the file must be listed here
+sudo apt update
+sudo apt install ./benchcraft_*_amd64.deb
+```
+
+### Way 2: build it from this repository
+
+Copy the whole block into a terminal. It takes a few minutes. Your own Node.js is left as it is.
+
+```bash
+sudo apt update
+sudo apt install -y git curl python3 python3-venv
+curl -LsSf https://astral.sh/uv/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+
+git clone https://github.com/RushikeshPawar75/GPLv3.git ~/benchcraft-source
+cd ~/benchcraft-source
+uvx nodeenv --prebuilt --node=22.12.0 ~/benchcraft-source/.node
+PATH="$HOME/benchcraft-source/.node/bin:$PATH" packaging/build-deb.sh
+
+sudo apt install -y ./dist/benchcraft_*_amd64.deb
+```
+
+The last lines may say the download is unsandboxed "as user '_apt'". That is harmless.
+
+### Open it and set it up
+
+1. Press the **Super** (Windows) key, type **BenchCraft** and click it.
+2. Open **System setup** and press **Set up this computer**. It installs MariaDB, Redis, Node, Yarn, uv and Bench.
+   - Tick **Prepare the database** only on a **new** computer: it sets the MariaDB root password.
+   - On a computer with Frappe projects, note that setup may add a newer Node.js.
+3. Open **New setup**, pick a version and create your bench and site.
+4. Press **Start site** and sign in as `Administrator`.
+
+### If something goes wrong
+
+| Message | What to do |
+|---|---|
+| `Unsupported file ./benchcraft_...deb` | The file is not in the folder you are in. Run `ls *.deb`, or use Way 2. |
+| `NO_PUBKEY` for Yarn or another source | A different software source on your computer is out of date. It does not stop this install. |
+| `uvx: command not found` | Run `export PATH="$HOME/.local/bin:$PATH"` and try that line again. |
+| `destination path ... already exists` | You cloned before. Run `cd ~/benchcraft-source && git pull` and carry on from `uvx`. |
+
+To remove the app: `sudo apt remove benchcraft`. Your benches and sites stay.
 
 ## Update an installed app
 
-Pushing to GitHub does not update installed copies. Each computer needs the new `.deb`.
+Pushing to GitHub does not update installed copies. Close BenchCraft, then either install the new `.deb`
+you were given (Way 1), or build it again:
 
-1. **Whoever makes the release:** raise `VERSION` in `packaging/build-deb.sh`, run `packaging/build-deb.sh`
-   and send the new file from `dist/`.
-2. **Whoever uses the app:** close BenchCraft, then run this in the folder that holds the file:
+```bash
+cd ~/benchcraft-source && git pull
+export PATH="$HOME/.local/bin:$PWD/.node/bin:$PATH"
+packaging/build-deb.sh
+sudo apt install -y ./dist/benchcraft_*_amd64.deb
+```
 
-       sudo apt install ./benchcraft_0.4.0_amd64.deb
+`dpkg-query -W benchcraft` shows the installed version. Benches, sites, databases, backups and settings stay.
 
-3. Open BenchCraft again. `dpkg-query -W benchcraft` shows the installed version.
-
-Benches, sites, databases, backups and settings stay as they are.
+**For the person making a release:** raise `VERSION` in `packaging/build-deb.sh` first.
 
 ## What else it does
 
